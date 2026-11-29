@@ -10,6 +10,7 @@
     "scripting"
   ],
   "host_permissions": [
+    "https://memstack.nidonic.online/*",
     "https://infinimemory.nidonic.online/*",
     "https://recallai.nidonic.online/*"
   ],
@@ -37,6 +38,7 @@
   "author": "MemStack",
   "externally_connectable": {
     "matches": [
+      "https://memstack.nidonic.online/*",
       "https://infinimemory.nidonic.online/*",
       "https://recallai.nidonic.online/*"
     ]

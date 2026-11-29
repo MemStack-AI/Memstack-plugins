@@ -28,6 +28,7 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 | [OpenCode](opencode) | About and notes with each message, turn-by-turn saving (a plugin in `~/.config/opencode/plugins/`); MemStack tools | `mem setup opencode` |
 | [Cline](cline) | About and notes before each run, turn-by-turn saving (a plugin in `~/.cline/plugins/mem/`) | `mem setup cline` |
 | [Amp](amp) | About and notes appended to each prompt, turn-by-turn saving (a plugin in `~/.config/amp/plugins/mem/`) | `mem setup amp` |
+| [Antigravity](antigravity) (CLI `agy`, App, IDE) | About at the start, notes with each prompt, turn-by-turn saving (a plugin, installed to `~/.gemini/config/plugins/mem/`); MemStack tools. Hooks run only in folders you trust | `mem setup antigravity`, or `agy plugin install plugins/antigravity` from a checkout |
 | [Cursor](cursor) | About at session start, turn-by-turn saving (`~/.cursor/hooks.json`); Cursor's prompt hook can't add context, so notes come through the MemStack tools; optional always-on rule | `mem setup cursor`; optionally copy `mem.mdc` to `.cursor/rules/` |
 | Copilot (CLI) | As on Cursor: About at session start, turn-by-turn saving (`~/.copilot/hooks/mem.json`), notes through the MemStack tools. Copilot hooks are in preview | `mem setup copilot` |
 | Windsurf / Devin | About and notes with each prompt; **your prompts** are saved (its hooks carry no reply, so answers are not) | `mem setup devin` |
@@ -60,7 +61,8 @@ Saving conversations is on by default. Before anything is written to disk or sen
 
 To stop saving: `mem pause [hours]` (or `/mem:pause` in Claude Code) pauses this machine, `mem pause off`
 resumes; `"save": false` in a repository's `.memstack.json` turns it off there; `MEMSTACK_SAVE=off` turns it off for a
-session (`MEMSTACK_CAPTURE=off` still works). Finding notes keeps working in every case.
+session (`MEMSTACK_CAPTURE=off` still works). Headless Claude Code runs (`claude -p`, the Agent SDK) save nothing
+unless `MEMSTACK_SAVE=on`, so bots don't fill their own realms. Finding notes keeps working in every case.
 
 ## License
 

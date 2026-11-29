@@ -1,11 +1,11 @@
 {
   "name": "mem",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Long-term memory for Claude Code: brings in what MemStack knows about the project at the start of each session and with each prompt, and keeps learning from the conversation as it grows.",
   "author": {
     "name": "MemStack"
   },
-  "homepage": "https://infinimemory.nidonic.online",
+  "homepage": "https://memstack.nidonic.online",
   "keywords": [
     "memory",
     "memstack",

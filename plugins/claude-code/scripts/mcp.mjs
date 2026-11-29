@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Copyright © 2026 MemStack. All rights reserved.
-// MemStack's MCP server for Claude Code, over stdio: forwards each JSON-RPC line to <server>/mcp with the key from
+// MemStack's MCP server for Claude Code and Antigravity, over stdio: forwards each JSON-RPC line to <server>/mcp with the key from
 // `mem login` (or MEMSTACK_API_KEY). Without a login it refuses to start, so the tools never appear unauthenticated.
 import { createInterface } from "node:readline";
 import { login, NOT_LOGGED_IN } from "./hook.mjs";
 
 const auth = login();
 if (!auth) { process.stderr.write(`${NOT_LOGGED_IN}\n`); process.exit(1); }
-const url = `${(auth.base || "https://infinimemory.nidonic.online").replace(/\/+$/, "")}/mcp`;
+const url = `${(auth.base || "https://memstack.nidonic.online").replace(/\/+$/, "")}/mcp`;
 const reply = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 // A network failure before any answer (dropped socket, DNS blip) is retried twice, after 0.5 s and 1.5 s, instead of
 // reaching the agent as a bare "fetch failed". Same policy as `mem mcp` in packages/cli.

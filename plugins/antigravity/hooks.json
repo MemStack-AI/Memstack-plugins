@@ -1,0 +1,7 @@
+{
+  "mem": {
+    "SessionStart": [{ "type": "command", "command": "node ./hook.mjs antigravity start", "timeout": 8 }],
+    "PreInvocation": [{ "type": "command", "command": "node ./hook.mjs antigravity prompt", "timeout": 5 }],
+    "Stop": [{ "type": "command", "command": "node ./hook.mjs antigravity turn_end", "timeout": 10 }]
+  }
+}

@@ -12,9 +12,9 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const DEFAULT_BASE = "https://infinimemory.nidonic.online";
+export const DEFAULT_BASE = "https://memstack.nidonic.online";
 export const NOT_LOGGED_IN = "MemStack is off: you are not logged in. Run `npx @tryrecallai/cli login` in a terminal, then start a new session.";
 const ABOUT_CHARS = 2_000; // fits the smallest host injection limit (Codex: 2,500 tokens) with the per-prompt notes
 const NOTE_CHARS = 300, NOTES_PER_PROMPT = 5, MIN_SCORE = 0.5; // below MIN_SCORE a note is mostly a shared keyword
@@ -130,8 +130,14 @@ export function pause(hours) {
   if (until) writeFileSync(pauseFile(), JSON.stringify({ until })); else { try { unlinkSync(pauseFile()); } catch { /* not paused */ } }
   return until;
 }
-/** Whether capture is on for a realm lookup: not paused, not MEMSTACK_SAVE=off, not a `"save": false` realm. */
-export const capturing = (where) => where.save && !pausedUntil() && (envOf("SAVE") ?? envOf("CAPTURE")) !== "off";
+/** Whether capture is on for a realm lookup: not paused, not MEMSTACK_SAVE=off, not a `"save": false` realm, and not a
+ *  headless Claude Code run (`claude -p`, Agent SDK: CLAUDE_CODE_ENTRYPOINT=sdk-*) unless MEMSTACK_SAVE=on. Bots run in
+ *  throwaway folders, so each would mint its own realm full of its own prompt text. */
+export const capturing = (where) => {
+  const save = envOf("SAVE") ?? envOf("CAPTURE");
+  const headless = /^sdk-/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "");
+  return where.save && !pausedUntil() && save !== "off" && (save === "on" || !headless);
+};
 
 // ---------- privacy: runs before anything is written to disk or sent ----------
 const SECRETS = [
@@ -198,8 +204,12 @@ function prune(host) {
 export function spool(host, session, messages) {
   return withState(host, session, (state) => {
     const ids = new Set(state.ids ?? []);
-    // A host's whole message list, seen for the first time (a session from before the install): only its last exchange.
-    if (!state.ids && messages.some((m) => m.id)) for (const m of messages.slice(0, -2)) if (m.id) ids.add(m.id);
+    // A host's whole message list, seen for the first time (a session from before the install): only its last exchange,
+    // from the last user message on (a reply can span several messages).
+    if (!state.ids && messages.some((m) => m.id)) {
+      const lastUser = messages.findLastIndex((m) => m.role === "user");
+      for (const m of messages.slice(0, lastUser >= 0 ? lastUser : Math.max(0, messages.length - 2))) if (m.id) ids.add(m.id);
+    }
     for (const m of messages) {
       const text = redact(m.text);
       if (!text || (m.id && ids.has(m.id))) continue;
@@ -217,7 +227,7 @@ export function spool(host, session, messages) {
 }
 
 const hash = (text) => createHash("sha256").update(String(text).trim().toLowerCase()).digest("hex").slice(0, 24);
-const HOST_LABEL = { "claude-code": "Claude Code", opencode: "OpenCode", codex: "Codex", gemini: "Gemini CLI", cursor: "Cursor", copilot: "Copilot" };
+const HOST_LABEL = { "claude-code": "Claude Code", antigravity: "Antigravity", opencode: "OpenCode", codex: "Codex", gemini: "Gemini CLI", cursor: "Cursor", copilot: "Copilot" };
 export const formatTurns = (turns) => turns.map((t) => `### ${t.role === "user" ? "User" : "Assistant"} · ${t.at}\n${t.text}`).join("\n\n");
 
 async function call(auth, realm, method, path, body, timeoutMs) {
@@ -230,15 +240,16 @@ async function call(auth, realm, method, path, body, timeoutMs) {
   return res.json();
 }
 
-/** Sends the spooled turns as one append. force: also a small batch (compaction, session end). Returns turns sent. */
-export async function send(auth, realm, host, session, { force = false, timeoutMs = 10_000, repoId = null } = {}) {
+/** Sends the spooled turns as one append. force: also a small batch, and Sync now (compaction, session end); small:
+ *  a small batch without the early Sync (hosts with no end event). Returns turns sent. */
+export async function send(auth, realm, host, session, { force = false, small = force, timeoutMs = 10_000, repoId = null } = {}) {
   // One send per session at a time: two overlapping ranges in flight would append their shared turns twice.
   let pending = null;
   for (const until = Date.now() + 4_000; ;) {
     pending = withState(host, session, (state) => {
       if (state.inflight && Date.now() - state.inflight < timeoutMs + 2_000) return null;
       const chars = state.turns.reduce((n, t) => n + t.text.length, 0);
-      if (!state.turns.length || chars < 100 || (!force && chars < SEND_AT_CHARS && state.turns.length < SEND_AT_TURNS)) return [];
+      if (!state.turns.length || chars < 100 || (!small && chars < SEND_AT_CHARS && state.turns.length < SEND_AT_TURNS)) return [];
       state.inflight = Date.now();
       return state.turns.slice();
     });
@@ -339,6 +350,29 @@ export function lastReply(jsonl) {
   return reply.join("\n");
 }
 
+/** Antigravity's conversation from its step log (JSONL, one {step_index, type, source, content} per line): the user's
+ *  own messages (USER_INPUT from USER_EXPLICIT, the text inside <USER_REQUEST>) and the model's text (PLANNER_RESPONSE),
+ *  each with its step as id, so a Stop after a resumed turn adds only the new steps. Tool steps and injected system
+ *  messages are left out. A subagent's log has no message of the user's, so it gives nothing. */
+export function agyMessages(jsonl) {
+  const steps = [];
+  for (const line of String(jsonl).split("\n")) { try { const s = JSON.parse(line); if (Number.isInteger(s?.step_index)) steps.push(s); } catch { /* a half-written last line */ } }
+  const out = [];
+  for (const s of steps.sort((a, b) => a.step_index - b.step_index)) {
+    const type = String(s.type ?? "").replace(/^CORTEX_STEP_TYPE_/, ""), source = String(s.source ?? "").replace(/^CORTEX_STEP_SOURCE_/, "");
+    const text = typeof s.content === "string" ? s.content : "", id = `step:${s.step_index}`;
+    if (/PENDING|RUNNING|GENERATING/i.test(String(s.status ?? ""))) continue; // still being written: the next Stop has it whole
+    if (type === "USER_INPUT" && (!source || source === "USER_EXPLICIT")) out.push({ role: "user", text: (/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(text)?.[1] ?? text).trim(), id });
+    else if (type === "PLANNER_RESPONSE" && out.length && text.trim()) out.push({ role: "assistant", text: text.trim(), id });
+  }
+  return out;
+}
+const readText = (file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
+/** Antigravity runs hooks in the plugin's folder, so the project is the first workspace path that exists (paths or file:// URIs). */
+const agyWorkspace = (i) => (Array.isArray(i.workspacePaths) ? i.workspacePaths : []).map((p) => {
+  try { return String(p).startsWith("file:") ? fileURLToPath(p) : String(p); } catch { return ""; }
+}).find((p) => { try { return p && statSync(p).isDirectory(); } catch { return false; } });
+
 // ---------- shell hosts: how each one names things; the policy above is shared ----------
 // detach: events whose hook the agent waits for (and Codex's 1–3 s SessionEnd), so the send runs in a detached process.
 // perPrompt: false where the prompt hook cannot add context (Cursor, Copilot): Find comes from the MCP tool instead.
@@ -374,6 +408,18 @@ const HOSTS = {
   // Factory Droid: Stop has no reply field; it is read from transcript_path (JSONL).
   factory: claudeStyle({ start: "SessionStart", prompt: "UserPromptSubmit" }, { reply: () => undefined, detach: ["turn_end", "compact", "end"] }),
   qwen: claudeStyle({ start: "SessionStart", prompt: "UserPromptSubmit" }, { detach: ["compact", "end"] }), // Stop runs async
+  // Antigravity (agy, the App and IDE): no prompt-submit event, so the prompt comes from PreInvocation, which fires before
+  // every model call; invocationNum 0 is the turn's first. Context is a persistent system message. No session-end event,
+  // so each Stop sends its turn (eager). Stop must answer with a JSON decision; "" lets the agent stop.
+  antigravity: {
+    session: (i) => i.conversationId, cwd: (i) => agyWorkspace(i) ?? homedir(), // never the plugin folder's realm
+    prompt: (i) => (!Number.isInteger(i.invocationNum) || i.invocationNum === 0 ? i.lastUserInput : undefined),
+    reply: () => undefined, transcript: () => undefined, messages: (i) => (i.transcriptPath ? agyMessages(readText(i.transcriptPath)) : []),
+    skip: (i) => Boolean(String(i.parentConversationId ?? "").trim()) || !agyWorkspace(i), // a subagent reports to its parent
+    inject: (event, text) => (event === "start" || event === "prompt") && { injectSteps: [{ systemMessage: { systemMessage: text } }] },
+    loggedOut: { injectSteps: [{ systemMessage: { systemMessage: "", renderInfo: { title: "MemStack", markdown: NOT_LOGGED_IN } } }] },
+    perPrompt: true, eager: true, detach: ["turn_end"], quiet: {}, answers: { turn_end: { decision: "" } },
+  },
   // Kiro: plain stdout becomes context; the prompt also comes as USER_PROMPT; Stop has no reply, so prompts only.
   kiro: {
     session: (i) => i.session_id ?? i.sessionId, cwd: (i) => i.cwd, prompt: (i) => i.prompt ?? process.env.USER_PROMPT,
@@ -413,12 +459,13 @@ export async function handle(host, event, input, auth = login()) {
     return h.inject(event, await startContext(auth, realm, where.legacy)) || quiet;
   }
   if (event === "prompt") {
-    if (userText.length) spool(host, session, userText);
+    if (userText.length && !h.messages) spool(host, session, userText); // a host with messages() gives them, with ids, at turn end
     const notes = h.perPrompt && session ? await promptContext(auth, realm, host, session, prompt, where.legacy) : null;
     return (notes && h.inject(event, notes)) || quiet;
   }
   if (!on) return quiet;
-  if (event === "turn_end") {
+  if (event === "turn_end" && h.messages) spool(host, session, h.messages(input));
+  else if (event === "turn_end") {
     let reply = h.reply(input);
     const transcript = h.transcript(input);
     if (reply == null && transcript) { try { reply = lastReply(readFileSync(transcript, "utf8")); } catch { reply = ""; } }
@@ -427,7 +474,7 @@ export async function handle(host, event, input, auth = login()) {
   }
   if (["turn_end", "compact", "end", "flush"].includes(event)) {
     const force = event === "flush" ? Boolean(input._force) : event !== "turn_end";
-    if (!(h.detach.includes(event) && detachFlush(event, input, force))) await send(auth, realm, host, session, { force, repoId: where.repoId });
+    if (!(h.detach.includes(event) && detachFlush(event, input, force))) await send(auth, realm, host, session, { force, small: force || h.eager, repoId: where.repoId });
   }
   return quiet;
 }
