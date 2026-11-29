@@ -4,9 +4,9 @@
 without it (Claude Code shows "not logged in" at session start; the MCP servers won't start):
 
 ```sh
-npx @tryrecallai/cli login          # opens your browser; this machine gets its own key
-npx @tryrecallai/cli setup --all    # every agent found on this machine; or setup <agent> for one
-npx @tryrecallai/cli doctor         # what works: login, this folder's realm, each agent's hooks and last capture
+npx @memstackai/cli login          # opens your browser; this machine gets its own key
+npx @memstackai/cli setup --all    # every agent found on this machine; or setup <agent> for one
+npx @memstackai/cli doctor         # what works: login, this folder's realm, each agent's hooks and last capture
 ```
 
 The login lives in `~/.memstack/config.json`; `mem logout` turns every plugin off again. `MEMSTACK_API_KEY` overrides it
@@ -20,7 +20,7 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 
 | Agent | What MemStack does there | Install |
 | --- | --- | --- |
-| [Claude Code](plugins/claude-code) | About at session start, relevant notes with each prompt, the conversation saved turn by turn; the MemStack tools and `/mem:save`, `/mem:find`, `/mem:pause` | `/plugin marketplace add infinimemory/infinimemory-plugins`, then `/plugin install mem@memstack` |
+| [Claude Code](plugins/claude-code) | About at session start, relevant notes with each prompt, the conversation saved turn by turn; the MemStack tools and `/mem:save`, `/mem:find`, `/mem:pause` | `/plugin marketplace add MemStack-AI/Memstack-plugins`, then `/plugin install mem@memstack` |
 | [Codex](plugins/codex) | About, notes with each prompt, turn-by-turn saving (`~/.codex/hooks.json`); MemStack tools | `mem setup codex`, then approve the hooks once with `/hooks` in Codex |
 | Gemini CLI | About, notes with each prompt, turn-by-turn saving (`~/.gemini/settings.json`); MemStack tools | `mem setup gemini` |
 | Qwen Code | About, notes with each prompt, turn-by-turn saving (`~/.qwen/settings.json`); MemStack tools | `mem setup qwen` |
@@ -28,7 +28,7 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 | [OpenCode](plugins/opencode) | About and notes with each message, turn-by-turn saving (a plugin in `~/.config/opencode/plugins/`); MemStack tools | `mem setup opencode` |
 | [Cline](plugins/cline) | About and notes before each run, turn-by-turn saving (a plugin in `~/.cline/plugins/mem/`) | `mem setup cline` |
 | [Amp](plugins/amp) | About and notes appended to each prompt, turn-by-turn saving (a plugin in `~/.config/amp/plugins/mem/`) | `mem setup amp` |
-| [Antigravity](plugins/antigravity) (CLI `agy`, App, IDE) | About at the start, notes with each prompt, turn-by-turn saving; MemStack tools. Hooks run only in folders you trust | `git clone https://github.com/infinimemory/infinimemory-plugins` then `agy plugin install infinimemory-plugins/plugins/antigravity` |
+| [Antigravity](plugins/antigravity) (CLI `agy`, App, IDE) | About at the start, notes with each prompt, turn-by-turn saving; MemStack tools. Hooks run only in folders you trust | `git clone https://github.com/MemStack-AI/Memstack-plugins` then `agy plugin install Memstack-plugins/plugins/antigravity` |
 | [Cursor](plugins/cursor) | About at session start, turn-by-turn saving (`~/.cursor/hooks.json`); Cursor's prompt hook can't add context, so notes come through the MemStack tools; optional always-on rule | `mem setup cursor`; optionally copy `mem.mdc` to `.cursor/rules/` |
 | Copilot (CLI) | As on Cursor: About at session start, turn-by-turn saving (`~/.copilot/hooks/mem.json`), notes through the MemStack tools. Copilot hooks are in preview | `mem setup copilot` |
 | Windsurf / Devin | About and notes with each prompt; **your prompts** are saved (its hooks carry no reply, so answers are not) | `mem setup devin` |
@@ -38,8 +38,8 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 Agents without hooks (Zed, Aider, Continue): add the MemStack MCP server (`mem mcp`) and a rule telling the agent to
 use `mem_find` and `mem_save`; finding works, saving depends on the model.
 
-MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_remove`, `mem_notes`, `mem_graph` (the earlier names
-`memory_add` and `memory_search` still work).
+MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_remove`, `mem_notes`, `mem_graph`, `mem_timeline`, `mem_realms`,
+`mem_use_realm` (the earlier names `memory_add` and `memory_search` still work).
 
 ## How capture works
 
@@ -61,7 +61,8 @@ Saving conversations is on by default. Before anything is written to disk or sen
 
 To stop saving: `mem pause [hours]` (or `/mem:pause` in Claude Code) pauses this machine, `mem pause off`
 resumes; `"save": false` in a repository's `.memstack.json` turns it off there; `MEMSTACK_SAVE=off` turns it off for a
-session (`MEMSTACK_CAPTURE=off` still works). Finding notes keeps working in every case.
+session (`MEMSTACK_CAPTURE=off` still works). Headless Claude Code runs (`claude -p`, the Agent SDK) save nothing
+unless `MEMSTACK_SAVE=on`, so bots don't fill their own realms. Finding notes keeps working in every case.
 
 ## License
 

@@ -31,7 +31,7 @@ for await (const line of createInterface({ input: process.stdin, terminal: false
   fetchRetrying(url, { method: "POST", body: line, headers: { Authorization: `Bearer ${auth.key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" } })
     .then(async (res) => {
       if (!wantsReply) return;
-      if (res.status === 401) throw new Error("Your MemStack login is no longer valid. Run `npx @tryrecallai/cli login`.");
+      if (res.status === 401) throw new Error("Your MemStack login is no longer valid. Run `npx @memstackai/cli login`.");
       const text = (await res.text()).trim();
       if (text.startsWith("{")) process.stdout.write(text + "\n"); else throw new Error(`MemStack returned HTTP ${res.status}`);
     })

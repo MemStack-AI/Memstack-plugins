@@ -4,9 +4,9 @@
 without it (Claude Code shows "not logged in" at session start; the MCP servers won't start):
 
 ```sh
-npx @tryrecallai/cli login          # opens your browser; this machine gets its own key
-npx @tryrecallai/cli setup --all    # every agent found on this machine; or setup <agent> for one
-npx @tryrecallai/cli doctor         # what works: login, this folder's realm, each agent's hooks and last capture
+npx @memstackai/cli login          # opens your browser; this machine gets its own key
+npx @memstackai/cli setup --all    # every agent found on this machine; or setup <agent> for one
+npx @memstackai/cli doctor         # what works: login, this folder's realm, each agent's hooks and last capture
 ```
 
 The login lives in `~/.memstack/config.json`; `mem logout` turns every plugin off again. `MEMSTACK_API_KEY` overrides it
@@ -20,7 +20,7 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 
 | Agent | What MemStack does there | Install |
 | --- | --- | --- |
-| [Claude Code](claude-code) | About at session start, relevant notes with each prompt, the conversation saved turn by turn; the MemStack tools and `/mem:save`, `/mem:find`, `/mem:pause` | `/plugin marketplace add infinimemory/infinimemory-plugins`, then `/plugin install mem@memstack` |
+| [Claude Code](claude-code) | About at session start, relevant notes with each prompt, the conversation saved turn by turn; the MemStack tools and `/mem:save`, `/mem:find`, `/mem:pause` | `/plugin marketplace add MemStack-AI/Memstack-plugins`, then `/plugin install mem@memstack` |
 | [Codex](codex) | About, notes with each prompt, turn-by-turn saving (`~/.codex/hooks.json`); MemStack tools | `mem setup codex`, then approve the hooks once with `/hooks` in Codex |
 | Gemini CLI | About, notes with each prompt, turn-by-turn saving (`~/.gemini/settings.json`); MemStack tools | `mem setup gemini` |
 | Qwen Code | About, notes with each prompt, turn-by-turn saving (`~/.qwen/settings.json`); MemStack tools | `mem setup qwen` |
@@ -38,8 +38,8 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 Agents without hooks (Zed, Aider, Continue): add the MemStack MCP server (`mem mcp`) and a rule telling the agent to
 use `mem_find` and `mem_save`; finding works, saving depends on the model.
 
-MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_remove`, `mem_notes`, `mem_graph` (the earlier names
-`memory_add` and `memory_search` still work).
+MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_remove`, `mem_notes`, `mem_graph`, `mem_timeline`, `mem_realms`,
+`mem_use_realm` (the earlier names `memory_add` and `memory_search` still work).
 
 ## How capture works
 

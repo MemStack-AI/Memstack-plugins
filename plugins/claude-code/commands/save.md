@@ -7,4 +7,5 @@ Save the following with the `mem_save` tool from the `mem` MCP server. Use the r
 
 $ARGUMENTS
 
+If nothing follows the instruction above, save nothing and ask the user what to save.
 Reply with one line confirming what was saved.
