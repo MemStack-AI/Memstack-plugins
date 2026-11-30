@@ -1,5 +1,5 @@
-# Append to ~/.codex/config.toml (or run `npx @memstackai/cli setup codex`).
+# Append to ~/.codex/config.toml, or run `mem setup codex` (install it with `npm install -g @memstackai/memstack`).
 # MemStack's MCP server runs through the CLI and signs in with `mem login`; without a login it won't start.
 [mcp_servers.mem]
-command = "npx"
-args = ["-y", "--prefer-offline", "@memstackai/cli", "mcp"]
+command = "mem"
+args = ["mcp"]

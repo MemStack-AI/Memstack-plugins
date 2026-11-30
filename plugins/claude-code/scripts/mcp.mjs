@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Copyright © 2026 MemStack. All rights reserved.
-// MemStack's MCP server for Claude Code and Antigravity, over stdio: forwards each JSON-RPC line to <server>/mcp with the key from
+// MemStack's MCP server for Claude Code, Antigravity and every agent `mem setup` connects (copied to ~/.memstack/bin), over stdio: forwards each JSON-RPC line to <server>/mcp with the key from
 // `mem login` (or MEMSTACK_API_KEY). Without a login it refuses to start, so the tools never appear unauthenticated.
 import { createInterface } from "node:readline";
 import { login, NOT_LOGGED_IN } from "./hook.mjs";
@@ -23,15 +23,17 @@ async function fetchRetrying(target, init, waits = [500, 1500]) {
   }
 }
 
+let session = null; // Mcp-Session-Id from initialize, sent back so MemStack knows which agent each call is from
 for await (const line of createInterface({ input: process.stdin, terminal: false })) {
   if (!line.trim()) continue;
   let msg;
   try { msg = JSON.parse(line); } catch { reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); continue; }
   const wantsReply = msg.id !== undefined && msg.id !== null;
-  fetchRetrying(url, { method: "POST", body: line, headers: { Authorization: `Bearer ${auth.key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" } })
+  fetchRetrying(url, { method: "POST", body: line, headers: { Authorization: `Bearer ${auth.key}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(session ? { "Mcp-Session-Id": session } : {}) } })
     .then(async (res) => {
+      session = res.headers.get("mcp-session-id") ?? session;
       if (!wantsReply) return;
-      if (res.status === 401) throw new Error("Your MemStack login is no longer valid. Run `npx @memstackai/cli login`.");
+      if (res.status === 401) throw new Error("Your MemStack login is no longer valid. Run `mem login`.");
       const text = (await res.text()).trim();
       if (text.startsWith("{")) process.stdout.write(text + "\n"); else throw new Error(`MemStack returned HTTP ${res.status}`);
     })

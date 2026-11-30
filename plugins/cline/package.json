@@ -1,6 +1,6 @@
 {
   "name": "memstack-cline",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Long-term memory for Cline, backed by MemStack.",
   "type": "module",
   "private": true,

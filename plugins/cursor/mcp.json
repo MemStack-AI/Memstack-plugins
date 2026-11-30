@@ -1,11 +1,8 @@
 {
   "mcpServers": {
     "mem": {
-      "command": "npx",
+      "command": "mem",
       "args": [
-        "-y",
-        "--prefer-offline",
-        "@memstackai/cli",
         "mcp"
       ]
     }

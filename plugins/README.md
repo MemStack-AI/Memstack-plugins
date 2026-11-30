@@ -4,9 +4,10 @@
 without it (Claude Code shows "not logged in" at session start; the MCP servers won't start):
 
 ```sh
-npx @memstackai/cli login          # opens your browser; this machine gets its own key
-npx @memstackai/cli setup --all    # every agent found on this machine; or setup <agent> for one
-npx @memstackai/cli doctor         # what works: login, this folder's realm, each agent's hooks and last capture
+npm install -g @memstackai/memstack   # the mem command, once per machine
+mem login                             # opens your browser; this machine gets its own key
+mem setup --all                       # every agent found on this machine; or mem setup <agent> for one
+mem doctor                            # what works: login, this folder's realm, each agent's hooks and last capture
 ```
 
 The login lives in `~/.memstack/config.json`; `mem logout` turns every plugin off again. `MEMSTACK_API_KEY` overrides it
