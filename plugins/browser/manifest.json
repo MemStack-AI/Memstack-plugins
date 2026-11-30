@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MemStack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Save pages and selections to MemStack (private parts and secrets removed first), and find them from the toolbar.",
   "permissions": [
     "storage",
@@ -10,9 +10,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://memstack.nidonic.online/*",
-    "https://infinimemory.nidonic.online/*",
-    "https://recallai.nidonic.online/*"
+    "https://memstack.nidonic.online/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -38,9 +36,7 @@
   "author": "MemStack",
   "externally_connectable": {
     "matches": [
-      "https://memstack.nidonic.online/*",
-      "https://infinimemory.nidonic.online/*",
-      "https://recallai.nidonic.online/*"
+      "https://memstack.nidonic.online/*"
     ]
   }
 }

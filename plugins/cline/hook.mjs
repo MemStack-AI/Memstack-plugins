@@ -44,12 +44,15 @@ export function configDir() {
   return dir;
 }
 
+/** A saved login's server; one on a pre-rename nidonic.online host (no longer in DNS) gives way to the default. */
+export const savedBase = (url) => (/^https:\/\/(?!memstack\.)[a-z0-9-]+\.nidonic\.online\/*$/.test(url ?? "") ? undefined : url);
+
 /** The `mem login` of this machine (or MEMSTACK_API_KEY). Nothing runs without one. */
 export function login() {
   if (envOf("API_KEY")) return { key: envOf("API_KEY"), base: (envOf("BASE_URL") || DEFAULT_BASE).replace(/\/+$/, "") };
   try {
     const cfg = JSON.parse(readFileSync(join(configDir(), "config.json"), "utf8"));
-    return cfg.apiKey ? { key: cfg.apiKey, base: (envOf("BASE_URL") || cfg.baseUrl || DEFAULT_BASE).replace(/\/+$/, "") } : null;
+    return cfg.apiKey ? { key: cfg.apiKey, base: (envOf("BASE_URL") || savedBase(cfg.baseUrl) || DEFAULT_BASE).replace(/\/+$/, "") } : null;
   } catch { return null; }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "opencode-memstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Long-term memory for OpenCode, backed by MemStack.",
   "type": "module",
   "main": "index.js",
