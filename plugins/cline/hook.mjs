@@ -219,7 +219,7 @@ export function spool(host, session, messages) {
       const last = state.turns.at(-1) ?? state.lastSent;
       if (last && last.role === m.role && last.hash === hash(text)) continue; // the same hook fired twice
       const seq = Math.max(Date.now(), (state.turns.at(-1)?.seq ?? state.seq ?? 0) + 1);
-      state.turns.push({ seq, role: m.role, text, at: new Date().toISOString(), hash: hash(text) });
+      state.turns.push({ seq, role: m.role, text, at: new Date().toISOString(), hash: hash(text), ...(m.recalled ? { recalled: true } : {}) });
       if (m.id) ids.add(m.id);
     }
     state.ids = [...ids].slice(-2000);
@@ -231,7 +231,8 @@ export function spool(host, session, messages) {
 
 const hash = (text) => createHash("sha256").update(String(text).trim().toLowerCase()).digest("hex").slice(0, 24);
 const HOST_LABEL = { "claude-code": "Claude Code", antigravity: "Antigravity", opencode: "OpenCode", codex: "Codex", gemini: "Gemini CLI", cursor: "Cursor", copilot: "Copilot" };
-export const formatTurns = (turns) => turns.map((t) => `### ${t.role === "user" ? "User" : "Assistant"} · ${t.at}\n${t.text}`).join("\n\n");
+// "(recalled)": a reply built from another realm's MemStack notes; the server keeps it in the file but makes no notes of it.
+export const formatTurns = (turns) => turns.map((t) => `### ${t.role === "user" ? "User" : "Assistant"}${t.recalled ? " (recalled)" : ""} · ${t.at}\n${t.text}`).join("\n\n");
 
 async function call(auth, realm, method, path, body, timeoutMs) {
   const res = await fetch(`${auth.base}/v1/realms/${encodeURIComponent(realm)}${path}`, {
@@ -353,6 +354,32 @@ export function lastReply(jsonl) {
   return reply.join("\n");
 }
 
+// MemStack's read tools, under any MCP server prefix (mcp__plugin_mem_mem__mem_find, mem_find) and their earlier names.
+const MEM_READ = /(?:^|__)(?:mem_(?:find|about|notes|graph|timeline)|ifm_\w+|recall_\w+|memory_search)$/;
+/** Whether the last turn in a transcript (JSONL) read another realm's MemStack notes: a read tool called with a realm other
+ *  than `realm`, or a Find that fell back to other realms. Its reply then restates that realm's memory, and saved here it
+ *  would plant those facts in this project's realm (measured 2026-12-01: ~20 notes from a summary of another realm).
+ *  Reads Claude Code lines; other transcripts give false, so nothing changes for them. */
+export function recalledFrom(jsonl, realm) {
+  let recalled = false;
+  for (const line of String(jsonl).split("\n")) {
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!e || e.isMeta || e.isSidechain) continue;
+    const content = e.message?.content;
+    if (!Array.isArray(content)) { if (/^user/.test(String(e.type)) && typeof content === "string" && content.trim()) recalled = false; continue; }
+    if (/^user/.test(String(e.type)) && content.some((p) => p?.type === "text" && p.text?.trim())) { recalled = false; continue; } // a new turn
+    for (const p of content) {
+      if (p?.type === "tool_use" && MEM_READ.test(String(p.name ?? ""))) {
+        const asked = p.input?.realm ?? p.input?.namespace;
+        if (typeof asked === "string" && asked && asked !== realm) recalled = true;
+      }
+      if (p?.type === "tool_result" && /results come from realm|Each result names its realm/.test(JSON.stringify(p.content ?? ""))) recalled = true;
+    }
+  }
+  return recalled;
+}
+
 /** Antigravity's conversation from its step log (JSONL, one {step_index, type, source, content} per line): the user's
  *  own messages (USER_INPUT from USER_EXPLICIT, the text inside <USER_REQUEST>) and the model's text (PLANNER_RESPONSE),
  *  each with its step as id, so a Stop after a resumed turn adds only the new steps. Tool steps and injected system
@@ -470,10 +497,11 @@ export async function handle(host, event, input, auth = login()) {
   if (event === "turn_end" && h.messages) spool(host, session, h.messages(input));
   else if (event === "turn_end") {
     let reply = h.reply(input);
-    const transcript = h.transcript(input);
-    if (reply == null && transcript) { try { reply = lastReply(readFileSync(transcript, "utf8")); } catch { reply = ""; } }
+    const transcript = h.transcript(input), log = transcript ? readText(transcript) : "";
+    if (reply == null && transcript) reply = log ? lastReply(log) : "";
+    const recalled = Boolean(reply) && recalledFrom(log, realm);
     // A turn end that also carries the prompt (Gemini's AfterAgent): spooled again, it is dropped as a repeat.
-    spool(host, session, [...userText, ...(reply ? [{ role: "assistant", text: reply }] : [])]);
+    spool(host, session, [...userText, ...(reply ? [{ role: "assistant", text: reply, ...(recalled ? { recalled } : {}) }] : [])]);
   }
   if (["turn_end", "compact", "end", "flush"].includes(event)) {
     const force = event === "flush" ? Boolean(input._force) : event !== "turn_end";
