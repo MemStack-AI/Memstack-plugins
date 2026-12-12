@@ -39,7 +39,7 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 Agents without hooks (Zed, Aider, Continue): add the MemStack MCP server (`mem mcp`) and a rule telling the agent to
 use `mem_find` and `mem_save`; finding works, saving depends on the model.
 
-MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_remove`, `mem_notes`, `mem_graph`, `mem_timeline`, `mem_realms`,
+MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_edit`, `mem_files`, `mem_remove`, `mem_notes`, `mem_graph`, `mem_timeline`, `mem_realms`,
 `mem_use_realm` (the earlier names `memory_add` and `memory_search` still work).
 
 ## How capture works

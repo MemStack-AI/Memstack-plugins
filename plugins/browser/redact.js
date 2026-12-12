@@ -4,10 +4,10 @@
 const SECRETS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted key]"],
   [/\b(https?:\/\/)[^\s:@/]+:[^\s@/]+@/g, "$1[redacted]@"], // user:password@host
-  [/\b([\w-]*(?:api[_-]?key|secret|token|passw(?:or)?d)[\w-]*)(["']?\s*[=:]\s*["']?)(?!\$\{|\[redacted)[^\s"',;]{6,}/gi, "$1$2[redacted]"],
-  [/\b([A-Z][A-Z0-9_]*_KEY)(\s*[=:]\s*["']?)(?!\$\{|\[redacted)[^\s"',;]{6,}/g, "$1$2[redacted]"],
+  [/\b([\w-]*(?:api[_-]?key|secret|token|passw(?:or)?d)[\w-]*)(["']?\s*[=:]\s*["']?)(?!\$\{|\[redacted|process\.env\.|<|\{\{|your[-_])[^\s"',;]{6,}/gi, "$1$2[redacted]"],
+  [/\b([A-Z][A-Z0-9_]*_KEY)(\s*[=:]\s*["']?)(?!\$\{|\[redacted|process\.env\.|<|\{\{|your[-_])[^\s"',;]{6,}/g, "$1$2[redacted]"],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/g, "Bearer [redacted]"],
-  [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|rc_[A-Za-z0-9_-]{16,})/g, "[redacted]"],
+  [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|rc_[A-Za-z0-9_-]{16,})/g, "[redacted]"],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[redacted jwt]"],
 ];
 /** One message as it may be stored: private blocks, our own injections and host tags removed, likely secrets masked.
@@ -15,6 +15,7 @@ const SECRETS = [
 export function redact(text) {
   let out = String(text ?? "")
     .replace(/<private>[\s\S]*?<\/private>/gi, "[private]")
+    .replace(/<private>[\s\S]*$/i, "[private]") // never closed: private to the end
     .replace(/<(memstack|infinimemory|recall)-context>[\s\S]*?<\/\1-context>/g, "") // ours; the other two are the tags before the renames
     .replace(/<(system-reminder|command|local-command)[\w-]*>[\s\S]*?<\/\1[\w-]*>/g, "");
   for (const [re, to] of SECRETS) out = out.replace(re, to);
