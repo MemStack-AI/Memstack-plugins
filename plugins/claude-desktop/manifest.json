@@ -1,0 +1,32 @@
+{
+  "manifest_version": "0.2",
+  "name": "memstack",
+  "display_name": "MemStack",
+  "version": "0.1.0",
+  "description": "Long-term memory for Claude: save what matters, find it later. Find never calls a model.",
+  "long_description": "MemStack is a hosted memory API. This extension adds its tools to Claude Desktop: mem_save, mem_find, mem_about, mem_edit, mem_files, mem_remove, mem_notes, mem_graph, mem_timeline, mem_realms and mem_use_realm. Create an API key at https://memstack.nidonic.online/console.",
+  "author": { "name": "MemStack", "url": "https://memstack.nidonic.online" },
+  "homepage": "https://memstack.nidonic.online",
+  "documentation": "https://memstack.nidonic.online/llms.txt",
+  "server": {
+    "type": "node",
+    "entry_point": "server/mcp.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/mcp.mjs"],
+      "env": { "MEMSTACK_API_KEY": "${user_config.api_key}" }
+    }
+  },
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "MemStack API key",
+      "description": "An rc_ key from the MemStack console (API keys).",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "keywords": ["memory", "mcp", "agents"],
+  "license": "Proprietary",
+  "compatibility": { "runtimes": { "node": ">=18.0.0" } }
+}
