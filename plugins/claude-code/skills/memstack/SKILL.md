@@ -133,7 +133,7 @@ Every error is JSON: {"error": "message", "code": "machine_code"}.
 
 ## MCP
 
-Endpoint: https://memstack.nidonic.online/mcp (Streamable HTTP, protocol 2025-06-18), same Bearer key, or OAuth 2.1: a client without a key
+Endpoint: https://memstack.nidonic.online/mcp (Streamable HTTP, protocol 2025-11-25; 2025-06-18 and 2025-03-26 still work), same Bearer key, or OAuth 2.1: a client without a key
 gets 401 with WWW-Authenticate pointing at https://memstack.nidonic.online/.well-known/oauth-protected-resource, registers itself
 (/oauth/register), sends the person to consent in the console (PKCE S256), and receives an rc_ key as its access token.
 At consent the person picks one realm or all, and Read & write or Read only (a read-only key lists only the tools that
@@ -143,7 +143,8 @@ mem_about {realm?}, mem_edit {id, text, realm?} (a new version), mem_files {path
 mem_notes {realm?, limit?},
 mem_graph {query?, realm?, limit?} (notes, their versions and what supersedes what).
 Context tools (organization-wide, no realm): mem_search {query, sources?, scope?, includeDatasets?, limit?}, mem_sources {library?, query?},
-mem_tree {source, path?}, mem_read {source, path, lineStart?, lineEnd?}, mem_grep {source, pattern, path?, fixedString?}, mem_index {url, type?, maxFiles?}.
+mem_tree {source, path?}, mem_read {source, path, lineStart?, lineEnd?} (a PDF: {source, page? | pageStart?, pageEnd? | section?}),
+mem_grep {source, pattern, path?, fixedString?, pageStart?, pageEnd?, section?}, mem_index {url, type?, maxFiles?}.
 Local MCP server signed in with the CLI login: mem mcp (or: mem setup <agent>, see Plugins).
 
 ## CLI
@@ -204,19 +205,20 @@ Stop saving with mem pause [hours], "save": false in a repository's .memstack.js
 
 ## Context
 
-Context is outside knowledge beside your notes: documentation sites, GitHub repos and HuggingFace datasets, indexed once
+Context is outside knowledge beside your notes: documentation sites, GitHub repos, HuggingFace datasets and PDFs, indexed once
 and searched with vectors and full text (no model call). It never touches a realm or its notes.
 - Public library: popular stacks (Next.js, React, Vue, Svelte, Angular, Astro, Supabase, Drizzle, Node.js, Deno, Bun, Hono,
   the AI SDK, FastAPI, Django, Flask, pandas, Docker, Cloudflare Workers, Expo, Laravel, Rails, Go and more), indexed by
   MemStack from their open-licensed docs and searchable by every organization. Adding one to your list is free.
 - Your sources: anything you index is readable by your organization only. A source already in the library is added to
   your list instead of being indexed again. Indexing uses the files and pieces quota, like Save.
-POST   /v1/context/search                        {"query": "...", "sources": ["nextjs"], "scope": "all"|"mine", "includeDatasets": false, "limit": 10}
+POST   /v1/context/search                        {"query": "...", "sources": ["nextjs"], "scope": "all"|"mine"|"synced", "includeDatasets": false, "limit": 10}
          -> {results: [{source: {id, name, slug, library}, path, url, heading, lines: [start, end], score, text}],
              correctedQuery}   a word no searched source contains is corrected to the closest one ("middelwaer" -> "middleware");
                                correctedQuery is the query searched, or null when nothing changed
 POST   /v1/context/sources                       {"url": "https://docs.acme.dev" | "owner/repo" | "github.com/o/r/tree/main/docs" | "huggingface.co/datasets/o/n", "maxFiles": 300}
-                                                 datasets also take "config" and "split"; an older name without an owner ("squad") resolves to its current one
+                                                 datasets also take "config" and "split"; an older name without an owner ("squad") resolves to its current one;
+                                                 a PDF: a link ending in .pdf (or "type": "pdf"), or an arXiv paper ("arxiv.org/abs/2603.24472", "arxiv:2603.24472")
 GET    /v1/context/sources                       your sources and the library sources on your list (status: queued|indexing|ready|failed)
 GET    /v1/context/sources/{id}/tree             ?path=  the source's files ({id} may also be a slug such as nextjs, or the name)
 GET    /v1/context/sources/{id}/read             ?path=&lineStart=&lineEnd=  one file or a line range
@@ -233,9 +235,29 @@ robots.txt. Repos: text and code files of the branch (or folder). Datasets: text
 Context → Datasets page shows the whole split as a table with an agent that queries, counts and charts it (a model, metered
 as Sync credits like the Playground; Context search itself never calls one).
 A read-only key, or a key limited to realms, can search and read Context but not add sources.
+See Documents (PDFs) below for uploading a PDF and reading it by page or section.
 CLI: mem search <query> · mem index <url> · mem sources [rm|refresh <source>] · mem library [query] · mem subscribe <slug>
      mem tree <source> [path] · mem read <source> <path> [--from N --to M] · mem grep <source> <pattern>
 MCP: mem_search, mem_sources, mem_tree, mem_read, mem_grep, mem_index.
+
+### Context Sync (your sources in your coding agents)
+
+Context Sync feeds your Context sources into your coding agents without a tool call. With it on, the agent hooks (MemStack's
+plugins and `mem setup`) name the synced sources at session start, and on each prompt add the few pieces of them that
+match it closely (score 0.45 or more), with their source and path, beside the notes. Search with "scope": "synced" reads
+the same sources. Off by default; the console's Settings → Context Sync turns it on.
+GET    /v1/context/sync                          -> {mode: off|all|selected, selected: [source ids], sources: [the sources agents get now]}
+PUT    /v1/context/sync                          {"mode": "all"}  every source on your list, new ones too · {"mode": "selected", "sources": ["nextjs", "src_..."]}
+Your computer: `mem watch <folder>` keeps a folder on your machine in Context: it sends the text and code files that
+changed (at most 2,000 files, each up to 400 KB; hidden files, dependencies, build output, lockfiles and key files are
+skipped, likely secrets masked), then watches the folder and sends changes as they happen. `mem watch <file.db>` does the
+same for a SQLite database (read from a copy, never written): browser history as one file a day, iMessage as one file per
+person a month, any other database as its text columns. Shortcuts: chrome, edge, brave, firefox, safari, imessage.
+Files are charged like a repo's; an unchanged one is free.
+POST   /v1/context/sources/local                 {"machine": "laptop", "folder": "/home/me/notes", "name"?, "kind"?: "folder"|"chrome"|...}  -> 201 {source} (type local)
+POST   /v1/context/sources/{id}/files            {"files": [{"path": "a/b.md", "content": "..."}] (≤ 25, ≤ 3 MB), "paths": [every file now], "done": true}
+                                                 done: files not in paths are deleted and the source is ready
+CLI: mem watch <folder|db|chrome|imessage…> · mem watch (everything of this machine) · mem watch --once · mem watch list · mem watch rm <path>
 
 ### MemStack Terra (research)
 
@@ -254,6 +276,66 @@ GET    /v1/terra/{id}                            ?after=<seq>  -> {run: {id, que
 GET    /v1/terra                                 ?limit=  recent runs · POST /v1/terra/{id}/cancel · DELETE /v1/terra/{id}
 CLI: mem terra "<question>" [--source <id>]... · mem terra list|show <id>|cancel <id>|rm <id>.
 Claude Code: /mterra <question>. Console: Context → Terra research.
+
+### MemStack Atlas (a compiled wiki)
+
+An Atlas is a wiki an agent compiles from up to 20 of your Context sources and keeps up to date, so knowledge builds up
+instead of being worked out again from raw files on every question. Each step reads one source (a large one in up to two
+slices) and writes or updates concept and entity pages: "# Title", what is true now, then "---", a "## Timeline" of dated
+evidence (only ever added to) and "## Sources". Pages link with [[Title]] or typed [[Title|uses]]. The Atlas is itself a
+Context source of type atlas: tree, read, grep, search, the MCP tools and Context Sync work on it as on any source. It
+holds schema.md (your conventions, read before every step and never rewritten), index.md, log.md, META.md (a snapshot),
+lint-report.md, dream-report.md, concepts/, entities/ and notes/ (yours; never written). A page you write is never
+overwritten. Each step is one model call charged as Sync credits; a refresh reads only the sources re-indexed since the
+last build. On its own an Atlas refreshes once a day (autoRefresh, on by default; a day with no change costs nothing)
+and dreams once a week (autoDream, off by default).
+POST   /v1/atlas                                 {"name": "...", "sources": ["src_...", "nextjs"], "autoRefresh"?: true, "autoDream"?: false}  -> 201 {atlas, sources, pending, tokens, auto, log, lint}
+GET    /v1/atlas · GET /v1/atlas/{id}            your Atlases · one, with its sources (built: current|stale|pending), auto, log and lint
+PATCH  /v1/atlas/{id}                            {"name"?, "autoRefresh"?: bool, "autoDream"?: bool, "remove"?: [sources]}  (pages of a removed source stay)
+POST   /v1/atlas/{id}/cancel                     stop the update that is running; what it wrote stays
+GET    /v1/atlas/{id}/graph                      {nodes: [{id, title, folder}], edges: [{source, target, type}]}  from [[links]], no model
+POST   /v1/atlas/{id}/refresh                    {"add"?: [sources], "force"?: true}  re-read what changed (force: everything)
+POST   /v1/atlas/{id}/dream                      write pages for what is linked but missing; dream-report.md lists connections and contradictions
+GET    /v1/atlas/{id}/lint                       {pages, broken, orphans, missing, contradictions, stale}: plain code, no model
+PUT    /v1/atlas/{id}/pages                      {"path": "notes/idea.md", "content": "..."}  your page (409 atlas_busy while it is being written)
+         errors: 402 plan_limit · 409 atlas_busy · 503 atlas_unavailable. Read pages with /v1/context/sources/{id}/tree|read|grep.
+CLI: mem atlas · mem atlas new <name> <source>... · mem atlas show|lint|refresh|dream|graph|cancel <atlas> · mem atlas write <atlas> <path> <file>
+· mem atlas set <atlas> [--auto-refresh on|off] [--auto-dream on|off] [--name <name>] [--remove <source>].
+Console: Context → Atlas.
+
+### Documents (PDFs) and the Document Agent
+
+A PDF is a Context source read page by page (papers, books, manuals, specs; at most 25 MB and 2,000 pages). Its table of
+contents comes from the PDF's bookmarks, else from its headings; every piece keeps its page, so search results, reads and
+grep matches name the page. A page without a text layer (a scan, a drawing) is indexed as such and reported, not read by
+a model. Upload the bytes (in parts past 4 MB: requests through this site stop at 4.5 MB), or index a link or an arXiv
+paper with POST /v1/context/sources. The same file uploaded again is the same source.
+POST   /v1/context/sources/pdf                   ?file=paper.pdf&size=<whole size>&name=  body: the PDF's bytes (Content-Type: application/pdf),
+                                                 or its first part -> 202 {source} · {source, upload: {received, size}} · {source, existing: true}
+PUT    /v1/context/sources/{id}/pdf              ?offset=<bytes received>  body: the next part; the last part starts the reading
+                                                 (409 wrong_offset names the offset expected)
+GET    /v1/context/sources/{id}/pdf              the file (Range: bytes=a-b gives that part, 206)
+GET    /v1/context/sources/{id}/pages            ?start=&end=  each page: number, printed label, whether it has text
+GET    /v1/context/sources/{id}                  a PDF adds pages, sections and outline: [{id, title, level, pageStart, pageEnd}]
+GET    /v1/context/sources/{id}/tree             a PDF: its table of contents as text ("- [0003] Results (pages 3-4)")
+GET    /v1/context/sources/{id}/read             a PDF: ?page= | ?pageStart=&pageEnd= (≤30 pages) | ?section=0003  -> content with
+                                                 "--- Page N ---" markers, pageStart, pageEnd, totalPages, truncated, next
+POST   /v1/context/sources/{id}/grep             a PDF also takes "pageStart", "pageEnd" and "section"; matches carry "page"
+
+The Document Agent answers a question about one PDF. It reads the table of contents, searches, opens sections and pages
+and greps for exact figures, for up to 16 steps, then answers; every claim cites the page it came from, and a claim no
+page supports is not made. It is a Terra run with "document" instead of "sources", charged the same way (Sync credits).
+POST   /v1/terra                                 {"query": "...", "document": "src_...", "followUp": "ter_..."}   (followUp optional: an
+                                                 earlier answered run on the same document, whose question and answer it keeps in mind)
+         -> 202 {run, events}   400 not_pdf · 409 document_not_ready · 400 invalid_follow_up
+GET    /v1/terra/{id}                            a document run adds: kind: "document", document: {id, name}, answer (the answer with
+                                                 each [n] written as its page, "[p. 4]"), citations: [{n, page_number, page_label,
+                                                 section_title, content, tool_source}]; references carry page, label and section
+GET    /v1/terra                                 ?kind=research|document&document=<id>  only those runs
+CLI: mem index paper.pdf · mem ask <document> "<question>" [--continue] · mem ask list [document]
+     mem tree <document> · mem read <document> --page N | --pages 3-7 | --section 0003 · mem grep <document> <pattern> --pages 3-7
+MCP: mem_tree (the contents), mem_read with page/pageStart/pageEnd/section, mem_grep with pageStart/pageEnd/section.
+Console: Context → Documents (the PDF beside the agent's answers; a page chip opens that page).
 
 ## Models
 

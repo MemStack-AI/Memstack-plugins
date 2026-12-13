@@ -20,6 +20,10 @@ const PERSONAL_CHARS = 400; // the user's facts from every project, shown after 
 const ABOUT_CHARS = 2_000; // fits the smallest host injection limit (Codex: 2,500 tokens) with the per-prompt notes
 const NOTE_CHARS = 300, NOTES_PER_PROMPT = 5, MIN_SCORE = 0.5; // below MIN_SCORE a note is mostly a shared keyword
 const FIND_TIMEOUT = 2_500; // per prompt; fails open with no context
+// Context Sync: pieces of the organization's synced Context sources (docs, repos, PDFs, local folders) per prompt. Measured
+// in production: a prompt about a source's topic scores 0.75-0.87, an unrelated one 0.22-0.37.
+const DOCS_PER_PROMPT = 2, DOC_CHARS = 600, DOC_MIN_SCORE = 0.45, SYNCED_CHARS = 200;
+const SYNC_RECHECK_MS = 60_000; // a session that started with nothing synced looks again this often
 const SEND_AT_CHARS = 1_500, SEND_AT_TURNS = 6; // batch: about three exchanges, unless the session compacts or ends
 const SPOOL_MAX_CHARS = 200_000; // unsent turns kept per session (an outage or a plan limit); the oldest go first
 const STATE_DAYS = 7;
@@ -238,8 +242,9 @@ const HOST_LABEL = { "claude-code": "Claude Code", antigravity: "Antigravity", o
 // "(recalled)": a reply built from another realm's MemStack notes; the server keeps it in the file but makes no notes of it.
 export const formatTurns = (turns) => turns.map((t) => `### ${t.role === "user" ? "User" : "Assistant"}${t.recalled ? " (recalled)" : ""} · ${t.at}\n${t.text}`).join("\n\n");
 
-async function call(auth, realm, method, path, body, timeoutMs) {
-  const res = await fetch(`${auth.base}/v1/realms/${encodeURIComponent(realm)}${path}`, {
+const call = (auth, realm, method, path, body, timeoutMs) => request(auth, method, `/v1/realms/${encodeURIComponent(realm)}${path}`, body, timeoutMs);
+async function request(auth, method, path, body, timeoutMs) {
+  const res = await fetch(`${auth.base}${path}`, {
     method, headers: { Authorization: `Bearer ${auth.key}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
   });
@@ -299,18 +304,23 @@ export async function startContext(auth, realm, legacy = null, host = null, sess
   const howTo = `MemStack realm for this project: "${realm}" (pass it to the mem MCP tools). MemStack is this project's long-term memory.
 - Check MemStack first: for past decisions, conventions, preferences or earlier work, call mem_find before searching files or guessing; say so when it finds nothing.
 - Save durable facts (a decision and why, a convention, a preference, a fix) with mem_save in one self-contained sentence. Never secrets or <private> content.`;
+  // Context Sync on: name the synced sources (their pieces come with each prompt), from the About budget
+  const sync = await request(auth, "GET", "/v1/context/sync", undefined, 3_000).catch(() => null);
+  const names = Array.isArray(sync?.sources) ? sync.sources.map((s) => String(s.name ?? "")).filter(Boolean) : [];
+  if (host && session) withState(host, session, (state) => { state.ctxSync = names.length > 0; });
+  const synced = names.length ? clip(`\n- Context synced to this agent: ${names.join(", ")}. For a question they cover, mem_search them and open files with mem_read.`, SYNCED_CHARS) : "";
   let about = await call(auth, realm, "GET", "/about", undefined, 4_000).catch(() => null);
   if (!hasNotes(about) && legacy && legacy !== realm) about = await call(auth, legacy, "GET", "/about", undefined, 4_000).catch(() => null);
   const projectNotes = about ? [...about.static, ...about.dynamic] : [];
   // About the user from every project (the "personal" realm Sync fills from their repos): at most PERSONAL_CHARS of the
   // ABOUT_CHARS budget, so the whole block still fits the smallest host limit; a fact the project's About has is skipped
   const lines = [], mine = [], shownNow = [], inProject = new Set(projectNotes.map((m) => hash(m.memory ?? "")));
-  let size = 0;
+  let size = synced.length;
   if (realm !== "personal") {
     const you = await call(auth, "personal", "GET", "/about", undefined, 3_000).catch(() => null);
     for (const m of you ? [...you.static, ...you.dynamic] : []) {
       const line = `- ${clip(String(m.memory ?? ""), NOTE_CHARS)}`, h = hash(m.memory ?? "");
-      if (size + line.length > PERSONAL_CHARS) break;
+      if (size - synced.length + line.length > PERSONAL_CHARS) break;
       if (inProject.has(h)) continue;
       mine.push(line); shownNow.push(h); size += line.length + 1;
     }
@@ -325,7 +335,38 @@ export async function startContext(auth, realm, legacy = null, host = null, sess
   if (host && session && shownNow.length) withState(host, session, (state) => { state.shown = [...new Set([...state.shown, ...shownNow])].slice(-500); });
   const known = lines.length ? `\n\nWhat MemStack knows about this project. ${STORED_DATA}\n${lines.join("\n")}` : "";
   const personal = mine.length ? `\n\nAbout the user, from all their projects. ${STORED_DATA}\n${mine.join("\n")}` : "";
-  return wrap(`${howTo}${known}${personal}`);
+  return wrap(`${howTo}${synced}${known}${personal}`);
+}
+
+/** Per prompt, with Context Sync on: up to DOCS_PER_PROMPT pieces of the synced sources that match the prompt closely
+ *  and were not shown yet this session, with where they come from; or null. A session that started with nothing synced
+ *  asks again at most once a minute (free and immediate on the server while nothing is), so a PDF or dataset indexed
+ *  mid-session reaches the agent from its first indexed piece. */
+export async function syncedContext(auth, host, session, prompt) {
+  const q = String(prompt ?? "").trim();
+  if (q.length < 12 || /^[/!#]/.test(q)) return null;
+  const due = withState(host, session, (state) => {
+    if (state.ctxSync) return true;
+    if (Date.now() - (state.ctxSyncAt ?? 0) < SYNC_RECHECK_MS) return false;
+    state.ctxSyncAt = Date.now();
+    return true;
+  });
+  if (!due) return null;
+  const res = await request(auth, "POST", "/v1/context/search", { query: q.slice(0, 1000), scope: "synced", limit: 6 }, FIND_TIMEOUT).catch(() => null);
+  if (res?.results?.length) withState(host, session, (state) => { state.ctxSync = true; });
+  const docs = withState(host, session, (state) => {
+    const shown = new Set(state.shown), fresh = [];
+    for (const r of res?.results ?? []) {
+      const h = hash(`${r.source?.id}:${r.path}:${r.lines?.[0]}`);
+      if (!r.text || Number(r.score) < DOC_MIN_SCORE || shown.has(h) || fresh.length >= DOCS_PER_PROMPT) continue;
+      shown.add(h);
+      const where = r.page != null ? `p. ${r.pageLabel ?? r.page}` : `lines ${r.lines?.[0]}-${r.lines?.[1]}`;
+      fresh.push(`${r.source?.name} › ${r.path} (${where}): ${clip(String(r.text).replace(/\s+/g, " ").trim(), DOC_CHARS)}`);
+    }
+    state.shown = [...shown].slice(-500);
+    return fresh;
+  }) ?? [];
+  return docs.length ? wrap(`Relevant pieces of your synced Context sources. ${STORED_DATA} mem_read opens a whole file.\n${docs.map((d) => `- ${d}`).join("\n")}`) : null;
 }
 
 /** Per prompt: up to NOTES_PER_PROMPT relevant notes not shown yet this session, or null. The legacy realm is asked
@@ -514,11 +555,15 @@ export async function handle(host, event, input, auth = login()) {
   }
   if (event === "prompt") {
     if (userText.length && !h.messages) spool(host, session, userText); // a host with messages() gives them, with ids, at turn end
-    const notes = h.perPrompt && session ? await promptContext(auth, realm, host, session, prompt, where.legacy) : null;
-    const out = notes && h.inject(event, notes);
-    // "MemStack · 3 notes": one quiet line the person sees (MEMSTACK_RECALL_LINE=off hides it)
-    const count = notes ? (notes.match(/^- /gm) ?? []).length : 0;
-    if (out && h.recallLine && count && envOf("RECALL_LINE") !== "off") out.systemMessage = `MemStack · ${count} note${count === 1 ? "" : "s"}`;
+    // notes and synced Context pieces are asked at once (two HTTP requests, not database queries)
+    const [notes, docs] = h.perPrompt && session ? await Promise.all([promptContext(auth, realm, host, session, prompt, where.legacy),
+      syncedContext(auth, host, session, prompt).catch(() => null)]) : [null, null];
+    const added = [notes, docs].filter(Boolean).join("\n");
+    const out = added && h.inject(event, added);
+    // "MemStack · 3 notes · 2 docs": one quiet line the person sees (MEMSTACK_RECALL_LINE=off hides it)
+    const count = (text) => text ? (text.match(/^- /gm) ?? []).length : 0, n = count(notes), d = count(docs);
+    const line = [n && `${n} note${n === 1 ? "" : "s"}`, d && `${d} doc${d === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+    if (out && h.recallLine && line && envOf("RECALL_LINE") !== "off") out.systemMessage = `MemStack · ${line}`;
     return out || quiet;
   }
   if (!on) return quiet;
