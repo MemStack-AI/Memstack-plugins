@@ -1,5 +1,5 @@
 ---
-description: Index into MemStack Context: this whole PC (browser history, documents, Google Drive, contacts), or one folder, file, calendar link or URL
+description: Index into MemStack Context: this whole PC (browser history, documents, notes, coding agents' memory, screenshots), or one folder, file, calendar link or URL
 argument-hint: [folder | file | calendar link | URL]   (nothing: this whole PC)
 allowed-tools: Bash(mem:*)
 ---
@@ -9,7 +9,7 @@ Index into MemStack Context with the `mem` CLI, using the Bash tool.
 What to index: $ARGUMENTS
 
 If nothing follows "What to index:", index this whole PC, and ask first:
-1. Run `mem index --dry-run` and show the user its output: what was found on this PC and what needs them once (a Google Calendar link, a Google Contacts export).
+1. Run `mem index --dry-run` and show the user its output: what was found on this PC, in groups.
 2. Ask whether to send those to MemStack and compile their "About me" Atlas (it uses Sync credits). Stop unless they say yes.
 3. Only then run `mem index --yes` with a timeout of 600000 ms, and show the user the lines it printed.
 

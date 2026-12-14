@@ -3,7 +3,7 @@
   "name": "mem",
   "displayName": "MemStack",
   "version": "0.1.5",
-  "description": "Long-term memory for Antigravity: brings in what MemStack knows about the project at the start of each conversation and with each prompt, and keeps learning from the conversation.",
+  "description": "Agentic search and memory for Antigravity: brings in what MemStack knows about the project at the start of each conversation and with each prompt, and keeps learning from the conversation.",
   "logo": "logo.svg",
   "suggestedPrompts": ["What does MemStack know about this project?", "Find what we decided last time"],
   "author": { "name": "MemStack", "url": "https://memstack.nidonic.online" },
