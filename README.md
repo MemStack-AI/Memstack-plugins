@@ -1,5 +1,7 @@
 # MemStack plugins
 
+Plugins for MemStack, Agentic Search & Memory: intelligence infrastructure for AI agents.
+
 **Sign in first.** Every coding-agent plugin and MCP server uses the login from the MemStack CLI, and refuses to run
 without it (Claude Code shows "not logged in" at session start; the MCP servers won't start):
 

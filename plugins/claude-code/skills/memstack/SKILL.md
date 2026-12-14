@@ -1,12 +1,12 @@
 ---
 name: memstack
-description: Use MemStack, this project's hosted long-term memory, through its API or MCP tools: save facts, find them, read About, correct or remove notes, and work with realms. Use when asked to remember something, recall earlier work or decisions, or call the MemStack API.
+description: Use MemStack, agentic search and memory for this project, through its API or MCP tools: save facts, find them, read About, correct or remove notes, work with realms, and search indexed docs and repos. Use when asked to remember something, recall earlier work or decisions, look something up in indexed docs, or call the MemStack API.
 ---
 
 # MemStack
 
-> Long-term memory for AI agents. Save what an agent learns, find it in milliseconds,
-> and let newer facts supersede older ones. Hosted API, MCP server, CLI and TypeScript SDK.
+> Agentic search and memory: intelligence infrastructure for AI agents. Search docs, repos and the web,
+> retrieve your own knowledge, and keep one memory every agent shares. Hosted API, MCP server, CLI and TypeScript SDK.
 > MemStack is proprietary software, developed and maintained by the MemStack team.
 
 Base URL: https://memstack.nidonic.online
@@ -252,12 +252,36 @@ Your computer: `mem watch <folder>` keeps a folder on your machine in Context: i
 changed (at most 2,000 files, each up to 400 KB; hidden files, dependencies, build output, lockfiles and key files are
 skipped, likely secrets masked), then watches the folder and sends changes as they happen. `mem watch <file.db>` does the
 same for a SQLite database (read from a copy, never written): browser history as one file a day, iMessage as one file per
-person a month, any other database as its text columns. Shortcuts: chrome, edge, brave, firefox, safari, imessage.
+person a month, any other database as its text columns. Shortcuts (every profile of each): chrome, edge, brave, vivaldi,
+opera, arc, firefox, safari, imessage, phone (Phone Link), stickynotes, obsidian, joplin, telegram (an export's result.json),
+contacts, calendar, documents, desktop, downloads, drive, dropbox, icloud, box, vscode, cursor, windsurf, recent, screenshots
+(text read on the machine by Windows' own OCR), shell, agents (every coding agent's memory and rules: Claude Code's
+project memory, CLAUDE.md, AGENTS.md, GEMINI.md, Cursor/Windsurf/Cline/Copilot/Kiro rules, Codex memories). `mem index` alone lists all of them found on the machine and asks once.
 Files are charged like a repo's; an unchanged one is free.
 POST   /v1/context/sources/local                 {"machine": "laptop", "folder": "/home/me/notes", "name"?, "kind"?: "folder"|"chrome"|...}  -> 201 {source} (type local)
 POST   /v1/context/sources/{id}/files            {"files": [{"path": "a/b.md", "content": "..."}] (≤ 25, ≤ 3 MB), "paths": [every file now], "done": true}
                                                  done: files not in paths are deleted and the source is ready
-CLI: mem watch <folder|db|chrome|imessage…> · mem watch (everything of this machine) · mem watch --once · mem watch list · mem watch rm <path>
+POST   /v1/context/sources/heartbeat             {"machine": "laptop", "sources": [ids]}  every 30 s while mem watch runs: the console shows the
+                                                 source live (config.seenAt); not metered
+POST   /v1/context/sources/{id}/error            {"error": "message" | null}  why the machine can't read it, shown in the console; null clears it
+PATCH  /v1/context/sources/{id}                  {"paused": true|false}  a paused source keeps its files; nothing is read or sent
+Messages (iMessage, Telegram) become one file per conversation: a person's messages with no gap over 30 minutes.
+CLI: mem watch <folder|db|chrome|imessage…> · mem watch (everything of this machine) · mem watch --once · mem watch list ·
+mem watch diff (what would be sent, sends nothing) · mem watch pause|resume|resync <source | --all> · mem watch rm <path>
+
+### MemStack Feed (a project's dependencies' docs)
+
+POST   /v1/context/feed/analyze                  {"manifest": "<file text>", "filename"?: "package.json", "manifestType"?, "includeDev"?: false}
+                                                 -> {manifestType, totalDependencies, dependencies: [{name, version, registry, dev}],
+                                                     mappings: [{name, registry, docsUrl, mappingSource, confidence}], unmappedPackages}  (adds nothing)
+POST   /v1/context/feed                          same body + "maxNewIndexes"?: 150 (0–500)
+                                                 -> {summary: {instantAccess, waitForIndexing, startedIndexing, notFound, errors, skipped},
+                                                     results: {<same keys>: [{name, action, docsUrl, sourceId, message}]}}
+Manifests: package.json, requirements.txt, pyproject.toml, Cargo.toml, go.mod, Gemfile. Docs come from the public library
+(subscribed at once), a curated list, then the package registry (npm, PyPI, crates.io, Go, RubyGems), checked to answer.
+A source the library or your organization already has is reused; the rest are indexed as your own sources, at most
+maxNewIndexes new ones. Packages sharing one docs site are one source. MCP: mem_feed. CLI: mem feed [manifest…]
+(nothing: every manifest in the folder) · --dry-run · --dev · --max-new N. Claude Code: /mfeed.
 
 ### MemStack Terra (research)
 
@@ -288,10 +312,11 @@ holds schema.md (your conventions, read before every step and never rewritten), 
 lint-report.md, dream-report.md, concepts/, entities/ and notes/ (yours; never written). A page you write is never
 overwritten. Each step is one model call charged as Sync credits; a refresh reads only the sources re-indexed since the
 last build. On its own an Atlas refreshes once a day (autoRefresh, on by default; a day with no change costs nothing)
-and dreams once a week (autoDream, off by default).
-POST   /v1/atlas                                 {"name": "...", "sources": ["src_...", "nextjs"], "autoRefresh"?: true, "autoDream"?: false}  -> 201 {atlas, sources, pending, tokens, auto, log, lint}
+and dreams once a week (autoDream, off by default). With apps on, every connected app that feeds Context (Slack, Drive,
+Linear, Calendar … with target context or both) joins the Atlas once it has been read, apps connected later included.
+POST   /v1/atlas                                 {"name": "...", "sources": ["src_...", "nextjs"], "apps"?: false, "autoRefresh"?: true, "autoDream"?: false}  -> 201 {atlas, sources, pending, tokens, auto, log, lint}
 GET    /v1/atlas · GET /v1/atlas/{id}            your Atlases · one, with its sources (built: current|stale|pending), auto, log and lint
-PATCH  /v1/atlas/{id}                            {"name"?, "autoRefresh"?: bool, "autoDream"?: bool, "remove"?: [sources]}  (pages of a removed source stay)
+PATCH  /v1/atlas/{id}                            {"name"?, "autoRefresh"?: bool, "autoDream"?: bool, "apps"?: bool, "remove"?: [sources]}  (pages of a removed source stay)
 POST   /v1/atlas/{id}/cancel                     stop the update that is running; what it wrote stays
 GET    /v1/atlas/{id}/graph                      {nodes: [{id, title, folder}], edges: [{source, target, type}]}  from [[links]], no model
 POST   /v1/atlas/{id}/refresh                    {"add"?: [sources], "force"?: true}  re-read what changed (force: everything)

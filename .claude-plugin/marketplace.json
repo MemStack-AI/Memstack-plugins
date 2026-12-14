@@ -4,13 +4,13 @@
     "name": "MemStack"
   },
   "metadata": {
-    "description": "MemStack: long-term memory for AI coding agents."
+    "description": "MemStack: agentic search and memory for AI coding agents."
   },
   "plugins": [
     {
       "name": "mem",
       "source": "./plugins/claude-code",
-      "description": "Long-term memory for Claude Code, backed by MemStack."
+      "description": "Agentic search and memory for Claude Code, backed by MemStack."
     }
   ]
 }
