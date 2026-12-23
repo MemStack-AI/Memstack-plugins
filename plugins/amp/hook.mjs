@@ -67,25 +67,31 @@ export const legacyRealm = (name) => `project-${name || "default"}`.replace(/[^a
 const hex16 = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 const real = (path) => { try { return realpathSync(path); } catch { return path; } };
 
+/** A Context source as a link file may name it: an id, slug or name without spaces. */
+export const SOURCE_REF = /^[\w@.\/-]{1,120}$/;
 /** The realm for a folder, the same in every agent and the CLI: a .memstack.json (from `mem connect`; the older .infinimemory.json and .recall.json too) in the folder or
  *  any parent up to the repository root, else MEMSTACK_REALM, else repo_<name>__<id> (repoRealm).
  *  save: false when that link file says "save": false (search still works, nothing is captured). Outside a git
- *  repository the folder gets its own realm (its path). legacy: the old project-<folder> realm, still read. */
+ *  repository the folder gets its own realm (its path). legacy: the old project-<folder> realm, still read.
+ *  sources: the Context sources that link file limits the project to (`mem sources use`), when it does. */
 export function realmFor(cwd = process.cwd()) {
   const start = resolve(cwd);
-  let root = null;
+  let root = null, only = {};
   for (let dir = start; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) { root = dir; break; }
     if (dirname(dir) === dir) break;
   }
   for (let dir = start; ; dir = dirname(dir)) { // a link above the repository (e.g. in home) does not count
     const link = readJson(join(dir, ".memstack.json")) ?? readJson(join(dir, ".infinimemory.json")) ?? readJson(join(dir, ".recall.json"));
-    if (link?.realm) return { realm: String(link.realm), save: link.save !== false, repoId: repoIdFor(root) };
+    // the file comes with the repository, so only what looks like a source's id or name is taken from it
+    const sources = Array.isArray(link?.sources) ? link.sources.filter((s) => typeof s === "string" && SOURCE_REF.test(s)).slice(0, 20) : [];
+    if (sources.length && !only.sources) only = { sources };
+    if (link?.realm) return { realm: String(link.realm), save: link.save !== false, repoId: repoIdFor(root), ...only };
     if (!root || dir === root || dirname(dir) === dir) break;
   }
   const env = envOf("REALM") || envOf("NAMESPACE");
-  if (env) return { realm: env, save: true, repoId: repoIdFor(root) };
-  return { realm: repoRealm(start, root), save: true, repoId: repoIdFor(root), legacy: legacyRealm(basename(root ?? start)) };
+  if (env) return { realm: env, save: true, repoId: repoIdFor(root), ...only };
+  return { realm: repoRealm(start, root), save: true, repoId: repoIdFor(root), legacy: legacyRealm(basename(root ?? start)), ...only };
 }
 
 /** repo_<name>__<id>: name is the origin's repository name (else the folder),
@@ -298,8 +304,9 @@ const clip = (text, max) => text.length > max ? `${text.slice(0, max - 1)}…` :
 const hasNotes = (about) => Boolean(about && (about.static?.length || about.dynamic?.length));
 
 /** Session start: which realm to use, plus About within ABOUT_CHARS (from the legacy realm while the new one is empty).
- *  With host and session, the About notes shown count as shown, so a prompt's Find does not inject them again. */
-export async function startContext(auth, realm, legacy = null, host = null, session = null) {
+ *  With host and session, the About notes shown count as shown, so a prompt's Find does not inject them again.
+ *  sources: the Context sources this project is limited to (realmFor). */
+export async function startContext(auth, realm, legacy = null, host = null, session = null, sources = null) {
   // the session's standing rules (a plugin's CLAUDE.md is not loaded, so this is where they live); same wording as plugins/codex/AGENTS.md
   const howTo = `MemStack realm for this project: "${realm}" (pass it to the mem MCP tools). MemStack is this project's long-term memory.
 - Check MemStack first: for past decisions, conventions, preferences or earlier work, call mem_find before searching files or guessing; say so when it finds nothing.
@@ -308,7 +315,8 @@ export async function startContext(auth, realm, legacy = null, host = null, sess
   const sync = await request(auth, "GET", "/v1/context/sync", undefined, 3_000).catch(() => null);
   const names = Array.isArray(sync?.sources) ? sync.sources.map((s) => String(s.name ?? "")).filter(Boolean) : [];
   if (host && session) withState(host, session, (state) => { state.ctxSync = names.length > 0; });
-  const synced = names.length ? clip(`\n- Context synced to this agent: ${names.join(", ")}. For a question they cover, mem_search them and open files with mem_read.`, SYNCED_CHARS) : "";
+  const only = sources?.length ? clip(`\n- This project uses these Context sources: pass sources: ${JSON.stringify(sources)} to mem_search.`, SYNCED_CHARS) : "";
+  const synced = only + (names.length ? clip(`\n- Context synced to this agent: ${names.join(", ")}. For a question they cover, mem_search them and open files with mem_read.`, SYNCED_CHARS) : "");
   let about = await call(auth, realm, "GET", "/about", undefined, 4_000).catch(() => null);
   if (!hasNotes(about) && legacy && legacy !== realm) about = await call(auth, legacy, "GET", "/about", undefined, 4_000).catch(() => null);
   const projectNotes = about ? [...about.static, ...about.dynamic] : [];
@@ -342,7 +350,7 @@ export async function startContext(auth, realm, legacy = null, host = null, sess
  *  and were not shown yet this session, with where they come from; or null. A session that started with nothing synced
  *  asks again at most once a minute (free and immediate on the server while nothing is), so a PDF or dataset indexed
  *  mid-session reaches the agent from its first indexed piece. */
-export async function syncedContext(auth, host, session, prompt) {
+export async function syncedContext(auth, host, session, prompt, sources = null) {
   const q = String(prompt ?? "").trim();
   if (q.length < 12 || /^[/!#]/.test(q)) return null;
   const due = withState(host, session, (state) => {
@@ -352,7 +360,7 @@ export async function syncedContext(auth, host, session, prompt) {
     return true;
   });
   if (!due) return null;
-  const res = await request(auth, "POST", "/v1/context/search", { query: q.slice(0, 1000), scope: "synced", limit: 6 }, FIND_TIMEOUT).catch(() => null);
+  const res = await request(auth, "POST", "/v1/context/search", { query: q.slice(0, 1000), scope: "synced", limit: 6, ...(sources?.length ? { sources } : {}) }, FIND_TIMEOUT).catch(() => null);
   if (res?.results?.length) withState(host, session, (state) => { state.ctxSync = true; });
   const docs = withState(host, session, (state) => {
     const shown = new Set(state.shown), fresh = [];
@@ -551,13 +559,13 @@ export async function handle(host, event, input, auth = login()) {
   if (event === "start") {
     prune(host);
     if (session && input.source === "compact") withState(host, session, (s) => { s.shown = []; }); // compaction removed them from context
-    return h.inject(event, await startContext(auth, realm, where.legacy, host, session)) || quiet;
+    return h.inject(event, await startContext(auth, realm, where.legacy, host, session, where.sources)) || quiet;
   }
   if (event === "prompt") {
     if (userText.length && !h.messages) spool(host, session, userText); // a host with messages() gives them, with ids, at turn end
     // notes and synced Context pieces are asked at once (two HTTP requests, not database queries)
     const [notes, docs] = h.perPrompt && session ? await Promise.all([promptContext(auth, realm, host, session, prompt, where.legacy),
-      syncedContext(auth, host, session, prompt).catch(() => null)]) : [null, null];
+      syncedContext(auth, host, session, prompt, where.sources).catch(() => null)]) : [null, null];
     const added = [notes, docs].filter(Boolean).join("\n");
     const out = added && h.inject(event, added);
     // "MemStack · 3 notes · 2 docs": one quiet line the person sees (MEMSTACK_RECALL_LINE=off hides it)

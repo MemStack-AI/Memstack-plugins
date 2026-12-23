@@ -1,6 +1,6 @@
 {
   "name": "memstack-cline",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Agentic search and memory for Cline, backed by MemStack.",
   "type": "module",
   "private": true,
