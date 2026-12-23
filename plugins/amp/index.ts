@@ -23,11 +23,11 @@ export default function memstack(amp: any) {
   amp.on("agent.start", async (event: { thread: { id: string }; message: string }) => {
     const auth = login(), id = event?.thread?.id;
     if (!auth || !id) return undefined;
-    const { realm } = realmFor(cwd());
+    const { realm, sources } = realmFor(cwd());
     const first = !started.has(id);
     started.add(id);
     const parts = await within(HOOK_BUDGET_MS, Promise.all([
-      first ? startContext(auth, realm).catch(() => null) : null,
+      first ? startContext(auth, realm, null, null, null, sources).catch(() => null) : null,
       promptContext(auth, realm, "amp", id, event.message).catch(() => null),
     ]));
     const content = (parts ?? []).filter(Boolean).join("\n\n");

@@ -26,7 +26,13 @@ OpenAPI 3.1: https://memstack.nidonic.online/v1/openapi.json (generate a client 
 - file: text you save. It is split into pieces, embedded and findable within seconds.
 - note: a fact taken from a file. When a newer note contradicts an older one, it supersedes it:
   the newer note becomes the latest version and the older one is kept as history.
-- about: a realm's core facts (stable) and changing facts (recent), ready to put in a prompt.
+- about: a realm's core facts (stable) and changing facts (recent), ready to put in a prompt; also its notes by
+  topic (Work, Projects, Preferences, Personal, or your own: each note joins the topic whose description it is
+  nearest, no model), the ten newest per topic and the older ones rolled up into one line.
+- reminders: "remind me Friday to send the deck" in a Save becomes a reminder; at that moment (9:00 when no time is
+  said, metadata.timezone sets the zone) the reminder.due webhook fires, and About lists it for a day.
+- a file re-saved with the same externalId whose old text is the start of the new one (a conversation sent whole
+  each time) is processed and charged like an append: only the new end becomes pieces and notes.
 - sync: a background step that decides which notes supersede or repeat others, and adds at most two
   inferred notes (isInference, "derives" connections) that several notes imply together. On paid plans it
   first rewrites a conversation's notes from its turns (the rule notes they replace are forgotten).
@@ -38,7 +44,7 @@ OpenAPI 3.1: https://memstack.nidonic.online/v1/openapi.json (generate a client 
 
 POST   /v1/realms/{realm}/file                   {"content": "...", "metadata": {...}, "externalId": "...", "sync": "continuous"|"instant"}  -> 202 {id, status}
 POST   /v1/realms/{realm}/files                  {"documents": ["...", {...}]}  (up to 100; per-item errors)
-GET    /v1/realms/{realm}/files                  ?page=1&limit=20
+GET    /v1/realms/{realm}/files                  ?page=1&limit=20&q=<title or externalId>&status=done|processing|failed
 GET    /v1/realms/{realm}/files/{id}             ?include=chunks,memories  -> status: queued|extracting|chunking|embedding|done|failed
 DELETE /v1/realms/{realm}/files/{id}
 POST   /v1/realms/{realm}/find                   {"q": "...", "limit": 10, "mode": "hybrid"|"notes"|"pieces"}
@@ -46,22 +52,36 @@ POST   /v1/realms/{realm}/find                   {"q": "...", "limit": 10, "mode
                                                  "temporal": false (the original Find only); see Time below;
                                                  "include": {"related": true} adds each note's Connections (one hop, at most 5)
                                                  "filepath": "docs/" only files under that path, and their notes
+                                                 "agent": "codex" only what keys made for that agent saved (Console → Agents)
+                                                 "session": "<externalId or metadata.session>" only one conversation
                                                  "filter": metadata match, {"key", "op"?: eq|ne|in|nin|gt|gte|lt|lte|exists|contains|ncontains|has, "value"}
                                                  combined with {"and": [...]}, {"or": [...]}, {"not": {...}}
+                                                 "rerank": "order" (re-score by query words) | "aggregate" (also join a file's
+                                                 neighbouring pieces into one result) | "none"; "minRelevance": 0-1 of the best score;
+                                                 "rewriteQuery": true also tries words this realm learned for what you typed (in
+                                                 "rewrites"); "abstain": true returns no results when nothing is relevant.
+                                                 Every answer says "no_match": true|false
 GET    /v1/realms/{realm}/timeline               events oldest first  ?from=&to=&q=&event=&limit=  with their connections
-GET    /v1/realms/{realm}/about                  ?filter=<JSON filter>; Accept: text/markdown gives MEMSTACK.md
+GET    /v1/realms/{realm}/about                  ?filter=<JSON filter>; Accept: text/markdown gives MEMSTACK.md; adds "topics" and "reminders"
+                                                 ?topic=<name>: one topic's group {name, count, notes, rollup}
+GET    /v1/realms/{realm}/about/topics           the realm's topics and its organization's; POST {"name", "description",
+                                                 "organization"?: true (every realm; a whole-org key)}; DELETE …/topics/{id}
+GET    /v1/realms/{realm}/reminders              pending soonest first, then those fired in the last day (?all=true: every one);
+                                                 DELETE …/reminders/{id}
 GET    /v1/realms/{realm}/notes                  notes newest first  ?limit=20&cursor=<next_cursor>&includeHistory=true&filter=<JSON filter>
 GET    /v1/realms/{realm}/notes/{id}/history     every version of a note, oldest first
 PATCH  /v1/realms/{realm}/notes/{id}             {"text", "metadata"?}: a new version (If-Match: <version> gives 409 if it changed)
-POST   /v1/realms/{realm}/notes/{id}/feedback    {"kind": "wrong" (removes it) | "not_useful" (ranks it lower) | "useful"}
+POST   /v1/realms/{realm}/notes/{id}/feedback    {"kind": "wrong" (removes it) | "not_useful" (ranks it lower) | "useful"
+                                                 | "helped" | "failed" (an agent's outcome: ±5 % in Find each, within ±15 %)}
+POST   /v1/realms/{realm}/notes/{id}/verify      the note still holds: clears needsRefresh (a changing fact unchanged for 180 days)
 PATCH  /v1/realms/{realm}/files/{id}             {"title"?, "filepath"?, "metadata"?}: labels only, carried to the file's notes
 GET    /v1/realms/{realm}/sync/runs              what Sync did: step, model, tokens, decisions (note ids), never text
 POST   /v1/realms/{realm}/notes/{id}/pin         {"core": true|false}: put a note in About's core facts, or take it out
 GET    /v1/realms/{realm}/inferences             ?status=pending|approved|declined  notes Sync inferred, with what they rest on
 POST   /v1/realms/{realm}/inferences/{id}/{approve|decline|undo}   decline removes it; undo returns it to pending
 GET    /v1/realms/{realm}/export                 the realm as JSON Lines (realm, about, note versions, connections, files)
-Webhooks (added in the console, Integrations): POST {"type": "file.done"|"file.failed"|"sync.done"|"usage.alert", "timestamp",
-"data": {ids and counts, never text}} signed with Standard Webhooks headers (webhook-id, webhook-timestamp,
+Webhooks (added in the console, Integrations): POST {"type": "file.done"|"file.failed"|"sync.done"|"usage.alert"|"reminder.due",
+"timestamp", "data": {ids and counts, never text; reminder.due alone carries the reminder's own words}} signed with Standard Webhooks headers (webhook-id, webhook-timestamp,
 webhook-signature: v1,<base64 HMAC-SHA256 of "<id>.<timestamp>.<body>" keyed with the base64 part of the whsec_ secret>).
 Failed deliveries are retried with backoff. An org-wide API key can manage webhooks too (Zapier, n8n triggers).
 POST   /v1/realms/{realm}/notes/remove           {"ids": [...]} or {"query": "..."} (a query previews: "dryRun": false removes)
@@ -75,6 +95,7 @@ POST   /v1/realms/{realm}/turn                   {"text", "speaker": "user"|"age
 GET    /v1/realms/{realm}/members                a combined realm's members; PUT {"members": [names]} (console session) makes one:
                                                  Find and the graph read the members live, never copied; saving to it is refused
 GET    /v1/realms/{realm}/conflicts              notes that disagree; on a combined realm, across its members (each names its realm)
+POST   /v1/realms/{realm}/conflicts/{id}/resolve {"keep": <one note's id> | "both"}: the other becomes its earlier version
 Telegram capture (a bot per realm) is coming soon.
 
 Bring memories from ChatGPT or Claude: paste this into that assistant, then save its answer with mem_save (or
@@ -84,13 +105,15 @@ POST /file with "externalId": "import:chatgpt" so a later import replaces it):
 GET    /v1/realms                                your realms  ?page=1&limit=20&q=<part of a name> (all of them without page/limit)
 GET    /v1/realms/{realm}                        one realm: counts, context, system  -> 404 before its first save
 PATCH  /v1/realms/{realm}                        {"context": "what this realm is about" (≤ 1500) | null}  guides Sync
+                                                 {"secrets": "redact" (default) | "block" (422) | "off"}: credential-shaped text in a
+                                                 Save, from a console session only; captured chat turns are always redacted
 DELETE /v1/realms/{realm}                        console session, owner only: delete it and everything in it
 DELETE /v1/realms/{realm}?moveTo={other}         merge: move everything into {other} (made if needed), then remove {realm}
                                                  (kept, empty, if it is "default" or a key/integration uses it)  -> 202 {operationId, kept}
 GET    /v1/operations/{operationId}              a move's status: queued|running|done|failed
 GET    /v1/usage                                 usage and limits for the key's organization
 GET    /v1/plans                                 public plan limits
-GET    /v1/organization                          your organization (PATCH {"name"} with a session)
+GET    /v1/organization                          your organization (PATCH {"name"} or {"context"}: Sync steering for every realm, with a session)
 POST   /v1/organization/invites              {"email", "realms": [{"realm", "access": "read"|"write"}]}: console owner; the person joins
                                                  by signing in as that email and can use only those realms (GET lists, DELETE …/{id} cancels)
 PUT    /v1/organization/members/{id}/realms     {"realms": [...]}: a member's realms, replaced; DELETE /v1/organization/members/{id} removes them
@@ -167,6 +190,10 @@ mem remove <query>            shows matching notes, asks, then removes them (--y
 mem files [id]                list files, or show one with its notes
 mem files rm <id>             delete a file
 mem sync                      run Sync now
+mem eval <cases.json>         your own recall test: [{"question", "expect"}] scored as recall@k (--k); --out run.json
+mem replay <run.json>         ask a saved run's questions again; shows changes, exits 1 on a regression (CI)
+mem proxy                     a local endpoint (127.0.0.1:8790) that adds the realm's notes to Anthropic or OpenAI-compatible
+                                 calls (--upstream, --port); point ANTHROPIC_BASE_URL or OPENAI_BASE_URL at it
 mem setup <agent>             connect an agent: claude, codex, gemini, qwen, factory, opencode, cline, amp, cursor, copilot,
                                  devin (Windsurf) or kiro (MCP server + capture hooks or plugin)
 mem setup --all              every agent found on this machine
@@ -216,14 +243,27 @@ POST   /v1/context/search                        {"query": "...", "sources": ["n
          -> {results: [{source: {id, name, slug, library}, path, url, heading, lines: [start, end], score, text}],
              correctedQuery}   a word no searched source contains is corrected to the closest one ("middelwaer" -> "middleware");
                                correctedQuery is the query searched, or null when nothing changed
+         mode is "hybrid" (meaning and words) or "keyword": the embedding model is down, so only exact words were matched. note
+         then says so; the scores order the results but are not confidence
 POST   /v1/context/sources                       {"url": "https://docs.acme.dev" | "owner/repo" | "github.com/o/r/tree/main/docs" | "huggingface.co/datasets/o/n", "maxFiles": 300}
                                                  datasets also take "config" and "split"; an older name without an owner ("squad") resolves to its current one;
                                                  a PDF: a link ending in .pdf (or "type": "pdf"), or an arXiv paper ("arxiv.org/abs/2603.24472", "arxiv:2603.24472")
+                                                 a repo: "branch": "v14.2.0" (a branch or tag); each version is its own source, named repo@v14.2.0
+                                                 a docs site: "include": ["/docs/api"], "exclude": ["/blog", "/*/changelog"]: only, or not, these
+                                                 paths and what is under them (* is anything, at most 20 each); sent again, they replace the earlier ones
+PATCH  /v1/context/sources/{id}                  {"autoRefresh": false}  docs sites and repos are read again every week (only changed files are
+                                                 charged) unless this is off; integrations every day. A refresh that fails keeps the earlier index
 GET    /v1/context/sources                       your sources and the library sources on your list (status: queued|indexing|ready|failed)
-GET    /v1/context/sources/{id}/tree             ?path=  the source's files ({id} may also be a slug such as nextjs, or the name)
+GET    /v1/context/sources/{id}/tree             ?path=&match=  the source's files ({id} may also be a slug such as nextjs, or the name);
+                                                 match: only files whose path contains it
 GET    /v1/context/sources/{id}/read             ?path=&lineStart=&lineEnd=  one file or a line range
 POST   /v1/context/sources/{id}/grep             {"pattern": "...", "fixedString": false, "caseSensitive": false, "path": "docs/"}  -> matches with line numbers
 POST   /v1/context/sources/{id}/refresh · DELETE /v1/context/sources/{id}   re-index (changed files only) · delete (a library source: off your list)
+Packages and public repos, live: tree, read and grep also take a package or repo that is not indexed as {id} (URL-encoded):
+"npm:zod@3.23.8" or a range from a package.json ("npm:zod@^3.20.0"), "pypi:fastapi@0.115.0", "github:owner/repo@tag"; without
+a version, the latest. It is fetched from its registry or GitHub for the call and never stored: check what a dependency's code
+really does at the version you use. Each call counts as one search. A package or repo too large to grep whole answers 413
+live_too_large: give "path" as one file, or index it. /v1/context/search covers indexed sources only.
 GET    /v1/context/library                       ?q=&tag=  · POST|DELETE /v1/context/library/{id}/subscribe
 GET    /v1/context/sources/{id}/dataset          ?config=&split=  a dataset's splits with row counts, columns with types and statistics
                                                  (lengths, ranges, most common values), its description and licence
@@ -237,8 +277,13 @@ as Sync credits like the Playground; Context search itself never calls one).
 A read-only key, or a key limited to realms, can search and read Context but not add sources.
 See Documents (PDFs) below for uploading a PDF and reading it by page or section.
 CLI: mem search <query> · mem index <url> · mem sources [rm|refresh <source>] · mem library [query] · mem subscribe <slug>
-     mem tree <source> [path] · mem read <source> <path> [--from N --to M] · mem grep <source> <pattern>
+     mem tree <source> [path] [--match name] · mem read <source> <path> [--from N --to M] · mem grep <source> <pattern>
+     npm:<package> without a version is read at the one this project has installed (else its package.json range)
+     mem index <repo> --branch <tag> · mem index <docs URL> --include /docs --exclude /blog · mem sources set <source> --auto-refresh on|off
 MCP: mem_search, mem_sources, mem_tree, mem_read, mem_grep, mem_index.
+One project's sources: `mem sources use nextjs zod` writes "sources" to the project's .memstack.json; mem search then covers
+only those (--all: everything), and the agent plugins tell the agent to search them. An MCP address can be limited too:
+https://memstack.nidonic.online/mcp?source=nextjs&source=zod gives the Context tools only those sources (a filter, not an access rule).
 
 ### Context Sync (your sources in your coding agents)
 
@@ -352,12 +397,16 @@ and greps for exact figures, for up to 16 steps, then answers; every claim cites
 page supports is not made. It is a Terra run with "document" instead of "sources", charged the same way (Sync credits).
 POST   /v1/terra                                 {"query": "...", "document": "src_...", "followUp": "ter_..."}   (followUp optional: an
                                                  earlier answered run on the same document, whose question and answer it keeps in mind)
+                                                 "schema": a JSON Schema for the answer as data. It describes an object and uses type, properties,
+                                                 required, items, enum and additionalProperties, with descriptions the agent reads
          -> 202 {run, events}   400 not_pdf · 409 document_not_ready · 400 invalid_follow_up
 GET    /v1/terra/{id}                            a document run adds: kind: "document", document: {id, name}, answer (the answer with
                                                  each [n] written as its page, "[p. 4]"), citations: [{n, page_number, page_label,
-                                                 section_title, content, tool_source}]; references carry page, label and section
+                                                 section_title, content, tool_source}]; references carry page, label and section.
+                                                 With a schema: data (checked against it), dataPages {field: [pages]}, dataError (null, or
+                                                 why there is no data: a reply that does not match is tried once more, never passed on)
 GET    /v1/terra                                 ?kind=research|document&document=<id>  only those runs
-CLI: mem index paper.pdf · mem ask <document> "<question>" [--continue] · mem ask list [document]
+CLI: mem index paper.pdf · mem ask <document> "<question>" [--continue] [--schema fields.json] · mem ask list [document]
      mem tree <document> · mem read <document> --page N | --pages 3-7 | --section 0003 · mem grep <document> <pattern> --pages 3-7
 MCP: mem_tree (the contents), mem_read with page/pageStart/pageEnd/section, mem_grep with pageStart/pageEnd/section.
 Console: Context → Documents (the PDF beside the agent's answers; a page chip opens that page).
@@ -370,8 +419,7 @@ Find calls no model. Every model below is hosted by NVIDIA and runs on MemStack'
   with others, and what they imply. Metered as Sync credits.
 - Sync, writing (paid plans): nvidia/nemotron-3-ultra-550b-a55b. Rewrites a conversation's notes from its turns.
   On the free plan, rules write the notes instead.
-- Playground (console): nvidia/nemotron-3.5-super-vl-120b-a12b by default, or moonshotai/kimi-k3.1-pro, metered as Sync
-  credits. Or bring your own key for Anthropic, OpenAI, Google, NVIDIA or OpenRouter and any model id; the key is
+- Playground (console): nvidia/nemotron-3.5-super-vl-120b-a12b, metered as Sync credits. Or bring your own key for Anthropic, OpenAI, Google, NVIDIA or OpenRouter and any model id; the key is
   sent with each request and never stored.
 
 ## Facts

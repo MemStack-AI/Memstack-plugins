@@ -21,12 +21,12 @@ export default {
     async beforeRun({ snapshot }) {
       const auth = login(), id = snapshot?.conversationId ?? snapshot?.agentId;
       if (!auth || !id || snapshot.parentAgentId) return undefined; // a subagent's run is its parent's business
-      const { realm } = realmFor(cwd);
+      const { realm, sources } = realmFor(cwd);
       const prompt = textOf([...(snapshot.messages ?? [])].reverse().find((m) => m.role === "user"));
       const first = !started.has(id);
       started.add(id);
       const parts = await within(HOOK_BUDGET_MS, Promise.all([
-        first ? startContext(auth, realm).catch(() => null) : null,
+        first ? startContext(auth, realm, null, null, null, sources).catch(() => null) : null,
         promptContext(auth, realm, "cline", id, prompt).catch(() => null),
       ]));
       const context = (parts ?? []).filter(Boolean).join("\n\n");

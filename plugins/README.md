@@ -36,11 +36,17 @@ realm are still found until you merge it (console → Realms → Merge; `mem doc
 | Kiro | About and notes with each prompt (global hooks in `~/.kiro/hooks/`); your prompts are saved (no reply in its hooks); MemStack tools | `mem setup kiro` |
 | [Browser](browser) | Save the page (button, right-click, `Alt+Shift+S`) or a selection, with private parts and secrets removed first; find from the toolbar; sign in through the console | `chrome://extensions` → Developer mode → Load unpacked → `plugins/browser`, then Settings → Sign in with MemStack |
 
-Agents without hooks (Zed, Aider, Continue): add the MemStack MCP server (`mem mcp`) and a rule telling the agent to
-use `mem_find` and `mem_save`; finding works, saving depends on the model.
+Apps without hooks: `mem agents add <app>` writes the MemStack MCP server into the app's own settings (Claude Desktop,
+VS Code, Zed, Windsurf, JetBrains Junie, Warp, Continue, LM Studio, Roo Code; `--dry-run` shows the settings and changes
+nothing). For any other (Aider), add the server yourself (`mem mcp`). Add a rule telling the agent to use `mem_find` and
+`mem_save`; finding works, saving depends on the model.
 
-MCP tools: `mem_save`, `mem_find`, `mem_about`, `mem_edit`, `mem_files`, `mem_remove`, `mem_notes`, `mem_graph`, `mem_timeline`, `mem_realms`,
-`mem_use_realm` (the earlier names `memory_add` and `memory_search` still work).
+MCP tools for memory: `mem_save`, `mem_find`, `mem_about`, `mem_edit`, `mem_outcome`, `mem_files`, `mem_remove`, `mem_notes`,
+`mem_graph`, `mem_timeline`, `mem_realms`, `mem_use_realm` (the earlier names `memory_add` and `memory_search` still work).
+For docs and code: `mem_search`, `mem_sources`, `mem_index`, `mem_feed`, and `mem_tree`, `mem_read`, `mem_grep`, which also
+read any npm or PyPI package and any public GitHub repo without indexing it (`npm:zod@3.23.8`, `github:owner/repo@tag`).
+
+`mem sources use <source>...` limits a project's searches, in every agent, to the sources you name (`.memstack.json`).
 
 ## How capture works
 

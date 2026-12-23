@@ -28,7 +28,7 @@ async function setup(ctx) {
     const text = prompt?.text?.trim();
     if (!text) return;
     try {
-      if (!about.has(sessionID)) about.set(sessionID, await startContext(auth, realm, null, "opencode", sessionID));
+      if (!about.has(sessionID)) about.set(sessionID, await startContext(auth, realm, null, "opencode", sessionID, where.sources));
       const found = await promptContext(auth, realm, "opencode", sessionID, text);
       if (found) notes.set(sessionID, (notes.get(sessionID) ?? new Map()).set(messageID, found));
     } catch { /* memory is a bonus: never fail the user's message */ }
@@ -82,7 +82,7 @@ async function server({ client, directory }) {
       try {
         if (!started.has(input.sessionID)) {
           started.add(input.sessionID);
-          blocks.push(await startContext(auth, realm, null, "opencode", input.sessionID));
+          blocks.push(await startContext(auth, realm, null, "opencode", input.sessionID, where.sources));
         }
         const notes = await promptContext(auth, realm, "opencode", input.sessionID, prompt);
         if (notes) blocks.push(notes);
